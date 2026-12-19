@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Sessioncellar
+Comment=Runs Ableton Live
+Keywords=ableton;live;daw;music;
+Exec=sessioncellar %u
+Icon=sessioncellar
+Categories=AudioVideo;Audio;Music;
+MimeType=x-scheme-handler/ableton;
+StartupNotify=false

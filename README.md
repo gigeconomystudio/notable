@@ -1,0 +1,102 @@
+# sessioncellar
+
+Runs your own copy of the Windows version of Ableton Live 12 on Omarchy (Arch Linux + Hyprland).
+
+It is a package with three parts: Wine with one fix that Live needs, a setup command that installs
+Live from the zip you download from Ableton, and a launcher for the app menu.
+
+> **Early days.** This has been tested on one computer. Reports from other machines are very welcome.
+
+**You need a Live license and the Windows download from your account on ableton.com.** Nothing from
+Ableton is included here, and nothing here works around authorization.
+
+## Install
+
+```bash
+git clone https://github.com/gigeconomystudio/sessioncellar
+cd sessioncellar
+./install.sh ~/Downloads/ableton_live_intro_12.4.17_64.zip
+```
+
+Use the name of your own zip, or leave it out to use the newest one in `~/Downloads`. You need about
+20 GB free. Building the package takes a few minutes and asks for your password to install it;
+Ableton's installer then runs for about five minutes without showing a window.
+
+Open **Sessioncellar** from the app menu (searching for "ableton" finds it too), click **Authorize
+with ableton.com**, sign in, and allow your browser to open the link.
+
+## What works
+
+Tested with Live 12 Intro 12.4.17 on Omarchy, Hyprland, an RTX 3090 and a PreSonus AudioBox USB 96:
+
+- Installing, starting, and online authorization through the browser
+- A steady main window with a working menu bar
+- Sound output and input through a chosen audio interface
+
+## Known gaps
+
+- **Learn View and the Splice panel** can stay blank: the embedded browser's GPU process crashes.
+- **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
+  buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring.
+- **Not tested yet:** MIDI keyboards, third-party plug-ins, Max for Live, Push, other Live editions,
+  AMD and Intel graphics, other desktops.
+
+Need Push, Max for Live or low-latency audio today? Look at
+[ableton-linux](https://github.com/shibco/ableton-linux), a larger project with a heavily patched
+Wine. This one stays small: Arch's own Wine plus a two-line fix.
+
+## Settings
+
+Optional. Create `~/.config/sessioncellar/config`:
+
+```bash
+# Send Live's default sound to this interface. Any part of its name works;
+# `pactl list short sinks` shows the names. The rest of the desktop is unaffected.
+SESSIONCELLAR_AUDIO_DEVICE="AudioBox"
+
+# Where Live is installed
+SESSIONCELLAR_PREFIX="$HOME/.local/share/sessioncellar"
+```
+
+## If something goes wrong
+
+| Problem | Try |
+|---|---|
+| "A serious program error has occurred" | Close Live, run `sessioncellar-setup --repair`, start again |
+| Setup stopped | Read `~/.local/state/sessioncellar/setup.log` |
+| The browser signs in but Live stays locked | Keep Live open and try again with Chrome or Chromium |
+| Anything else | Start `WINEDEBUG= sessioncellar` in a terminal and open an issue with the last lines |
+
+Check logs for personal details before posting them. Never post an `ableton://` link: it
+contains your authorization.
+
+## Remove
+
+```bash
+sudo pacman -R sessioncellar
+```
+
+This keeps Live, its settings and its authorization in `~/.local/share/sessioncellar`. Delete that
+folder to remove them too. Sets saved elsewhere, such as in `~/Music`, are not touched.
+
+## How it works
+
+Live expects the menu bar to be 4 px taller than Wine draws it. Each layout pass therefore makes the
+window 4 px taller and starts another pass, without end
+([Wine bug 57955](https://bugs.winehq.org/show_bug.cgi?id=57955)). The package takes Arch's Wine
+11.23, rebuilds one library with that height corrected, and installs the result in
+`/opt/sessioncellar`. Your system Wine is not changed. Measurements and the other fixes are in
+[docs/NOTES.md](docs/NOTES.md).
+
+## Contributing
+
+Yes please, especially test reports. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License and trademarks
+
+[LGPL-2.1-or-later](LICENSE), the same license as Wine. You may use, change and share this,
+commercially too; if you distribute a modified version, share its source under the same license.
+[NOTICE](NOTICE) lists third-party work.
+
+Ableton, Live and Push are trademarks of Ableton AG. This is an independent project. It is not
+made, endorsed or supported by Ableton, so please do not send them support questions about it.

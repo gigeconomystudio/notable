@@ -1,0 +1,31 @@
+sessioncellar
+=============
+
+This project as a whole is distributed under the GNU Lesser General Public
+License, version 2.1 or (at your option) any later version. See LICENSE.
+
+Third-party work
+----------------
+
+menu-bar-height.patch
+  Modifies Wine, https://www.winehq.org, LGPL-2.1-or-later.
+  Makes the same change as patch 0029 of ableton-linux by shibco and
+  contributors, https://github.com/shibco/ableton-linux, LGPL-2.1.
+
+The built package contains Wine 11.23 as packaged by Arch Linux, with
+win32u.so rebuilt from the Wine 11.23 source plus the patch above. PKGBUILD
+lists the exact source archives and their checksums.
+
+Findings from ableton-linux issues used by the scripts
+  #346 and #360  Ableton's installer window on Hyprland, /VERYSILENT
+  #348           Live scans its working directory at startup
+  #364 and #345  passing the authorization link directly to Live
+
+Downloaded by sessioncellar-setup, not included here
+  Microsoft Visual C++ runtime and DXVK, through winetricks.
+
+Trademarks
+----------
+
+Ableton, Live and Push are trademarks of Ableton AG. This project is not
+affiliated with or endorsed by Ableton AG and contains none of its files.

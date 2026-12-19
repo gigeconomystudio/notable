@@ -1,0 +1,31 @@
+win32u: lay out the menu bar 4px taller than SM_CYMENU
+
+Ableton Live 12 sizes its main window assuming the menu bar is 4px taller than
+the metric. Wine's bar matches the metric exactly, so every layout pass makes
+the window 4px taller, which triggers another pass, without end.
+
+https://bugs.winehq.org/show_bug.cgi?id=57955
+
+Same change as patches/0029 in https://github.com/shibco/ableton-linux (LGPL-2.1).
+Wine's own tests expect SM_CYMENU - 1, so this is for running Live, not for upstream.
+
+--- a/dlls/win32u/menu.c
++++ b/dlls/win32u/menu.c
+@@ -2131,7 +2131,7 @@
+             txt_height = DrawTextW( hdc, item->text, -1, &rc, DT_SINGLELINE | DT_CALCRECT );
+             item->rect.right  += rc.right - rc.left;
+             item_height = max( max( item_height, txt_height ),
+-                               get_system_metrics( SM_CYMENU ) - 1 );
++                               get_system_metrics( SM_CYMENU ) + 3 );
+             item->rect.right +=  2 * menucharsize.cx;
+         }
+         else
+@@ -2166,7 +2166,7 @@
+     }
+     else if (menu_bar)
+     {
+-        item_height = max( item_height, get_system_metrics( SM_CYMENU ) - 1 );
++        item_height = max( item_height, get_system_metrics( SM_CYMENU ) + 3 );
+     }
+     item->rect.bottom += item_height;
+     TRACE( "%s\n", wine_dbgstr_rect( &item->rect ));
