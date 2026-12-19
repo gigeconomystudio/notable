@@ -1,4 +1,4 @@
-sessioncellar
+notable
 =============
 
 This project as a whole is distributed under the GNU Lesser General Public
@@ -21,7 +21,7 @@ Findings from ableton-linux issues used by the scripts
   #348           Live scans its working directory at startup
   #364 and #345  passing the authorization link directly to Live
 
-Downloaded by sessioncellar-setup, not included here
+Downloaded by notable-setup, not included here
   Microsoft Visual C++ runtime and DXVK, through winetricks.
 
 Trademarks
