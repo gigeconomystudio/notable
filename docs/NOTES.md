@@ -25,7 +25,7 @@ expect the original height.
 `basic_istream::operator=(basic_istream&&)`. `winetricks vcrun2022` had reported success but left
 Wine's `msvcp140.dll`, `msvcp140_2.dll` and `vcruntime140_1.dll` in place.
 
-**Fix.** `sessioncellar-setup` checks for Wine's copies and replaces them from the Microsoft package
+**Fix.** `notable-setup` checks for Wine's copies and replaces them from the Microsoft package
 winetricks already downloaded. That package also contains ARM64 versions of the same files, so the
 script selects by exact name (`_amd64`, `_x86`).
 

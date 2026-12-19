@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # Install Ableton Live from your own Ableton download into its own Wine folder.
-# Usage: sessioncellar-setup [ableton_live_....zip]
-#        sessioncellar-setup --repair      (only re-check the C++ runtime)
+# Usage: notable-setup [ableton_live_....zip]
+#        notable-setup --repair      (only re-check the C++ runtime)
 set -euo pipefail
 
-config="${XDG_CONFIG_HOME:-$HOME/.config}/sessioncellar/config"
+config="${XDG_CONFIG_HOME:-$HOME/.config}/notable/config"
 # shellcheck source=/dev/null
 [ -r "$config" ] && . "$config"
 
-WINE_ROOT="${SESSIONCELLAR_WINE_ROOT:-/opt/sessioncellar}"
-export WINEPREFIX="${SESSIONCELLAR_PREFIX:-$HOME/.local/share/sessioncellar}"
+WINE_ROOT="${NOTABLE_WINE_ROOT:-/opt/notable}"
+export WINEPREFIX="${NOTABLE_PREFIX:-$HOME/.local/share/notable}"
 export WINE="$WINE_ROOT/bin/wine" WINESERVER="$WINE_ROOT/bin/wineserver"
 export WINEDEBUG="${WINEDEBUG:--all}"
 export WINEDLLOVERRIDES="winemenubuilder.exe=d"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}"
-state="${XDG_STATE_HOME:-$HOME/.local/state}/sessioncellar"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/notable"
 log="$state/setup.log"
 work=""
 
@@ -24,7 +24,7 @@ cleanup() { if [ -n "$work" ]; then rm -rf -- "$work"; fi; }
 trap cleanup EXIT
 
 [ "$(id -u)" -ne 0 ] || die "run this as your own user, not root"
-[ -x "$WINE" ] || die "Wine not found in $WINE_ROOT; install the sessioncellar package first"
+[ -x "$WINE" ] || die "Wine not found in $WINE_ROOT; install the notable package first"
 mkdir -p "$state"
 
 live_exe() {
@@ -39,7 +39,7 @@ is_builtin() { [ ! -f "$1" ] || head -c 200 "$1" | grep -aq 'Wine builtin'; }
 # also holds ARM64 copies, so take only the exact x64/x86 names.
 fix_cpp_runtime() {
   local pair arch dir suffix tree cab name src dst
-  work="$(mktemp -d "$cache/sessioncellar-setup.XXXXXX")"
+  work="$(mktemp -d "$cache/notable-setup.XXXXXX")"
   for pair in x64:system32:amd64 x86:syswow64:x86; do
     IFS=: read -r arch dir suffix <<<"$pair"
     local redist="$cache/winetricks/vcrun2022/vc_redist.$arch.exe"
@@ -80,7 +80,7 @@ case "${1:-}" in -h|--help) sed -n '2,4s/^# //p' "$0"; exit 0 ;; esac
 zip="${1:-}"
 if [ -z "$zip" ]; then
   zip="$(find "$HOME/Downloads" -maxdepth 1 -iname 'ableton_live_*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2-)"
-  [ -n "$zip" ] || die "no ableton_live_*.zip in ~/Downloads. Get it from ableton.com, then run: sessioncellar-setup FILE.zip"
+  [ -n "$zip" ] || die "no ableton_live_*.zip in ~/Downloads. Get it from ableton.com, then run: notable-setup FILE.zip"
 fi
 [ -f "$zip" ] || die "file not found: $zip"
 [ -z "$(live_exe)" ] || die "Live is already installed in $WINEPREFIX. It updates itself; use --repair for the runtime files."
@@ -105,7 +105,7 @@ winetricks -q vcrun2022 dxvk >>"$log" 2>&1 || die "winetricks failed; see $log"
 "$WINESERVER" -w
 
 say "3/5 Unpacking your Ableton download"
-work="$(mktemp -d "$cache/sessioncellar-setup.XXXXXX")"
+work="$(mktemp -d "$cache/notable-setup.XXXXXX")"
 unzip -q "$zip" -d "$work"
 installer="$(find "$work" -iname 'Ableton Live*Installer.exe' | head -n1)"
 [ -n "$installer" ] || die "no installer found inside the zip"
@@ -128,14 +128,14 @@ ico="$(find "$(dirname "$(dirname "$exe")")/Resources/Icons" -iname 'live_*.ico'
 if [ -n "$ico" ] && command -v magick >/dev/null; then
   icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
   mkdir -p "$icons"
-  magick "$ico[-1]" -resize 256x256 "$icons/sessioncellar.png" 2>>"$log" || true
+  magick "$ico[-1]" -resize 256x256 "$icons/notable.png" 2>>"$log" || true
 fi
-xdg-mime default sessioncellar.desktop x-scheme-handler/ableton 2>>"$log" || true
+xdg-mime default notable.desktop x-scheme-handler/ableton 2>>"$log" || true
 
 cat <<MSG
 
-$(basename "$exe" .exe) is installed. Start it from the app menu, or run: sessioncellar
+$(basename "$exe" .exe) is installed. Start it from the app menu, or run: notable
 
 On first start, click "Authorize with ableton.com" and sign in. Your browser asks
-to open the link with Sessioncellar: allow it.
+to open the link with Notable: allow it.
 MSG

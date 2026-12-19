@@ -1,6 +1,8 @@
-# sessioncellar
+# notable
 
 Runs your own copy of the Windows version of Ableton Live 12 on Omarchy (Arch Linux + Hyprland).
+
+The name is an anagram of Ableton. It has nothing to do with the note-taking app also called Notable.
 
 It is a package with three parts: Wine with one fix that Live needs, a setup command that installs
 Live from the zip you download from Ableton, and a launcher for the app menu.
@@ -13,8 +15,8 @@ Ableton is included here, and nothing here works around authorization.
 ## Install
 
 ```bash
-git clone https://github.com/gigeconomystudio/sessioncellar
-cd sessioncellar
+git clone https://github.com/gigeconomystudio/notable
+cd notable
 ./install.sh ~/Downloads/ableton_live_intro_12.4.17_64.zip
 ```
 
@@ -22,7 +24,7 @@ Use the name of your own zip, or leave it out to use the newest one in `~/Downlo
 20 GB free. Building the package takes a few minutes and asks for your password to install it;
 Ableton's installer then runs for about five minutes without showing a window.
 
-Open **Sessioncellar** from the app menu (searching for "ableton" finds it too), click **Authorize
+Open **Notable** from the app menu (searching for "ableton" finds it too), click **Authorize
 with ableton.com**, sign in, and allow your browser to open the link.
 
 ## What works
@@ -35,6 +37,8 @@ Tested with Live 12 Intro 12.4.17 on Omarchy, Hyprland, an RTX 3090 and a PreSon
 
 ## Known gaps
 
+- **Cannot be installed next to the Notable note-taking app** (`notable-bin`), which uses the same
+  command name.
 - **Learn View and the Splice panel** can stay blank: the embedded browser's GPU process crashes.
 - **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
   buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring.
@@ -47,25 +51,25 @@ Wine. This one stays small: Arch's own Wine plus a two-line fix.
 
 ## Settings
 
-Optional. Create `~/.config/sessioncellar/config`:
+Optional. Create `~/.config/notable/config`:
 
 ```bash
 # Send Live's default sound to this interface. Any part of its name works;
 # `pactl list short sinks` shows the names. The rest of the desktop is unaffected.
-SESSIONCELLAR_AUDIO_DEVICE="AudioBox"
+NOTABLE_AUDIO_DEVICE="AudioBox"
 
 # Where Live is installed
-SESSIONCELLAR_PREFIX="$HOME/.local/share/sessioncellar"
+NOTABLE_PREFIX="$HOME/.local/share/notable"
 ```
 
 ## If something goes wrong
 
 | Problem | Try |
 |---|---|
-| "A serious program error has occurred" | Close Live, run `sessioncellar-setup --repair`, start again |
-| Setup stopped | Read `~/.local/state/sessioncellar/setup.log` |
+| "A serious program error has occurred" | Close Live, run `notable-setup --repair`, start again |
+| Setup stopped | Read `~/.local/state/notable/setup.log` |
 | The browser signs in but Live stays locked | Keep Live open and try again with Chrome or Chromium |
-| Anything else | Start `WINEDEBUG= sessioncellar` in a terminal and open an issue with the last lines |
+| Anything else | Start `WINEDEBUG= notable` in a terminal and open an issue with the last lines |
 
 Check logs for personal details before posting them. Never post an `ableton://` link: it
 contains your authorization.
@@ -73,10 +77,10 @@ contains your authorization.
 ## Remove
 
 ```bash
-sudo pacman -R sessioncellar
+sudo pacman -R notable
 ```
 
-This keeps Live, its settings and its authorization in `~/.local/share/sessioncellar`. Delete that
+This keeps Live, its settings and its authorization in `~/.local/share/notable`. Delete that
 folder to remove them too. Sets saved elsewhere, such as in `~/Music`, are not touched.
 
 ## How it works
@@ -85,7 +89,7 @@ Live expects the menu bar to be 4 px taller than Wine draws it. Each layout pass
 window 4 px taller and starts another pass, without end
 ([Wine bug 57955](https://bugs.winehq.org/show_bug.cgi?id=57955)). The package takes Arch's Wine
 11.23, rebuilds one library with that height corrected, and installs the result in
-`/opt/sessioncellar`. Your system Wine is not changed. Measurements and the other fixes are in
+`/opt/notable`. Your system Wine is not changed. Measurements and the other fixes are in
 [docs/NOTES.md](docs/NOTES.md).
 
 ## Contributing

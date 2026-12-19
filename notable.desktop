@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=Sessioncellar
+Name=Notable
 Comment=Runs Ableton Live
 Keywords=ableton;live;daw;music;
-Exec=sessioncellar %u
-Icon=sessioncellar
+Exec=notable %u
+Icon=notable
 Categories=AudioVideo;Audio;Music;
 MimeType=x-scheme-handler/ableton;
 StartupNotify=false

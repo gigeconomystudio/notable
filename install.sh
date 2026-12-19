@@ -11,4 +11,4 @@ command -v makepkg >/dev/null || { echo "This needs Omarchy or another Arch-base
 
 omarchy pkg add base-devel 2>/dev/null || sudo pacman -S --needed base-devel
 makepkg --syncdeps --install --needed --clean
-sessioncellar-setup ${zip:+"$zip"}
+notable-setup ${zip:+"$zip"}
