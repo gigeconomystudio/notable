@@ -1,0 +1,7 @@
+build/
+src/
+pkg/
+wine-*/
+*.pkg.tar.*
+*.tar.xz
+*.log

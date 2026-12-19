@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Start Ableton Live in its own Wine folder.
+# Usage: sessioncellar [set.als | ableton://... link]
+set -u
+
+config="${XDG_CONFIG_HOME:-$HOME/.config}/sessioncellar/config"
+# shellcheck source=/dev/null
+[ -r "$config" ] && . "$config"
+
+WINE_ROOT="${SESSIONCELLAR_WINE_ROOT:-/opt/sessioncellar}"
+export WINEPREFIX="${SESSIONCELLAR_PREFIX:-$HOME/.local/share/sessioncellar}"
+export WINEDEBUG="${WINEDEBUG:--all}"
+export WINEDLLOVERRIDES="winemenubuilder.exe=d"
+wine="$WINE_ROOT/bin/wine"
+
+die() {
+  echo "sessioncellar: $*" >&2
+  command -v notify-send >/dev/null && notify-send "Sessioncellar" "$*"
+  exit 1
+}
+
+[ -x "$wine" ] || die "Wine not found in $WINE_ROOT. Reinstall the sessioncellar package."
+
+shopt -s nullglob
+exes=("$WINEPREFIX"/drive_c/ProgramData/Ableton/Live\ *\ */Program/Ableton\ Live\ *.exe)
+[ ${#exes[@]} -gt 0 ] || die "Live is not installed yet. Run: sessioncellar-setup ~/Downloads/ableton_live_....zip"
+exe="${exes[-1]}"
+
+# SESSIONCELLAR_AUDIO_DEVICE: part of a PipeWire device name, such as AudioBox. Live's
+# default device then goes there; the desktop keeps its own default.
+if [ -n "${SESSIONCELLAR_AUDIO_DEVICE:-}" ]; then
+  match() { pactl list short "$1" 2>/dev/null | cut -f2 | grep -iF -- "$SESSIONCELLAR_AUDIO_DEVICE" | grep "^$2" | head -n1; }
+  sink="$(match sinks alsa_output)"
+  source="$(match sources alsa_input)"
+  [ -n "$sink" ] && export PULSE_SINK="$sink"
+  [ -n "$source" ] && export PULSE_SOURCE="$source"
+fi
+
+args=()
+for arg in "$@"; do
+  if [ -e "$arg" ]; then
+    args+=("$("$wine" winepath.exe -w "$(realpath -- "$arg")" | tr -d '\r')")
+  else
+    args+=("$arg")
+  fi
+done
+
+# Live scans its working directory at startup, so start in its own folder.
+cd -- "$(dirname -- "$exe")" || die "cannot open Live's program folder"
+exec "$wine" "./$(basename -- "$exe")" "${args[@]}"
