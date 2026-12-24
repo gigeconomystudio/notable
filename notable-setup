@@ -9,12 +9,18 @@ config="${XDG_CONFIG_HOME:-$HOME/.config}/notable/config"
 [ -r "$config" ] && . "$config"
 
 WINE_ROOT="${NOTABLE_WINE_ROOT:-/opt/notable}"
-export WINEPREFIX="${NOTABLE_PREFIX:-$HOME/.local/share/notable}"
+data="${NOTABLE_PREFIX:-$HOME/.local/share/notable}"
+export WINEPREFIX="$data"
+# ARM64 uses GE-Proton, which has its own files next to the Wine folder.
+arm64=""
+if [ "$(uname -m)" = aarch64 ]; then arm64=1 WINEPREFIX="$data/pfx"; fi
 export WINE="$WINE_ROOT/bin/wine" WINESERVER="$WINE_ROOT/bin/wineserver"
 export WINEDEBUG="${WINEDEBUG:--all}"
 export WINEDLLOVERRIDES="winemenubuilder.exe=d"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/notable"
+redist_dir="$cache/winetricks/vcrun2022"
+[ -z "$arm64" ] || redist_dir="$cache/notable"
 log="$state/setup.log"
 work=""
 
@@ -33,16 +39,30 @@ live_exe() {
 
 is_builtin() { [ ! -f "$1" ] || head -c 200 "$1" | grep -aq 'Wine builtin'; }
 
+# Proton includes DXVK, so on ARM64 only Microsoft's C++ runtime is needed.
+get_redist() {
+  local arch
+  mkdir -p "$redist_dir"
+  for arch in x64 x86; do
+    [ ! -s "$redist_dir/vc_redist.$arch.exe" ] || continue
+    curl -fsSL -o "$redist_dir/vc_redist.$arch.exe.part" "https://aka.ms/vs/17/release/vc_redist.$arch.exe" \
+      || die "could not download the C++ runtime from Microsoft"
+    mv -- "$redist_dir/vc_redist.$arch.exe.part" "$redist_dir/vc_redist.$arch.exe"
+  done
+}
+
 # winetricks can report success and still leave Wine's own msvcp140.dll in place.
 # Live then aborts on a C++ function Wine does not implement. Copy any missing
 # file from the Microsoft package winetricks already downloaded. That package
-# also holds ARM64 copies, so take only the exact x64/x86 names.
+# also holds ARM64 copies, so take only the exact x64/x86 names. On ARM64 those copies are the right
+# ones for system32: they are hybrids that x64 programs load too, and they run without emulation.
 fix_cpp_runtime() {
   local pair arch dir suffix tree cab name src dst
   work="$(mktemp -d "$cache/notable-setup.XXXXXX")"
-  for pair in x64:system32:amd64 x86:syswow64:x86; do
+  for pair in "x64:system32:${arm64:+arm64}" x86:syswow64:x86; do
     IFS=: read -r arch dir suffix <<<"$pair"
-    local redist="$cache/winetricks/vcrun2022/vc_redist.$arch.exe"
+    suffix="${suffix:-amd64}"
+    local redist="$redist_dir/vc_redist.$arch.exe"
     [ -f "$redist" ] || die "missing $redist; run setup again with your Ableton zip"
     tree="$work/$arch"
     mkdir -p "$tree/out"
@@ -66,11 +86,18 @@ fix_cpp_runtime() {
   done
   rm -rf -- "$work"
   work=""
+  # The launcher repeats this after a Proton update, which puts Wine's copies back.
+  [ -z "$arm64" ] || install -m644 "$WINE_ROOT/proton/version" "$data/notable-proton"
 }
 
 if [ "${1:-}" = "--repair" ]; then
   [ -d "$WINEPREFIX/drive_c" ] || die "no Wine folder at $WINEPREFIX"
   say "Checking the Microsoft C++ runtime"
+  if [ -n "$arm64" ]; then
+    get_redist
+    "$WINE" wineboot.exe >/dev/null 2>&1  # lets a new Proton update the Wine folder first
+    "$WINESERVER" -w
+  fi
   fix_cpp_runtime
   echo "    done"
   exit 0
@@ -100,9 +127,14 @@ say "1/5 Creating the Wine folder"
 WINEDLLOVERRIDES="$WINEDLLOVERRIDES;mscoree,mshtml=d" "$WINE" wineboot.exe -i >>"$log" 2>&1
 "$WINESERVER" -w
 
-say "2/5 Installing the C++ runtime and DXVK (downloads from Microsoft and GitHub)"
-winetricks -q vcrun2022 dxvk >>"$log" 2>&1 || die "winetricks failed; see $log"
-"$WINESERVER" -w
+if [ -n "$arm64" ]; then
+  say "2/5 Downloading the C++ runtime from Microsoft"
+  get_redist
+else
+  say "2/5 Installing the C++ runtime and DXVK (downloads from Microsoft and GitHub)"
+  winetricks -q vcrun2022 dxvk >>"$log" 2>&1 || die "winetricks failed; see $log"
+  "$WINESERVER" -w
+fi
 
 say "3/5 Unpacking your Ableton download"
 work="$(mktemp -d "$cache/notable-setup.XXXXXX")"
