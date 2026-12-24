@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Build the Wine libraries that Live needs changed on ARM64, from the same source as a GE-Proton release.
+# Usage: build-libs GE_SOURCE WINE_SOURCE STAGING_SOURCE LLVM_MINGW GE_PROTON OUT
+#   GE_SOURCE is changed: the Wine sources are moved into it. OUT gets the finished files, laid out
+#   like GE-Proton's files/lib/wine.
+set -euo pipefail
+[ $# -eq 6 ] || { sed -n '2,5s/^# //p' "$0"; exit 2; }
+here="$(dirname "$(realpath "$0")")"
+ge="$(realpath "$1")" wine_src="$(realpath "$2")" staging="$(realpath "$3")"
+llvm="$(realpath "$4")" proton="$(realpath "$5")"
+mkdir -p "$6"; out="$(realpath "$6")"
+wine="$ge/wine" build="$ge/notable-build"
+jobs="${JOBS:-$(nproc)}"
+export PATH="$llvm/bin:$PATH"
+die() { echo "build-libs: $*" >&2; exit 1; }
+
+if [ ! -e "$ge/.notable-prepared" ]; then
+  [ -d "$wine_src/dlls" ] || die "no Wine source in $wine_src"
+  rm -rf -- "${ge:?}/wine" "${ge:?}/wine-staging"
+  mv "$wine_src" "$wine"
+  ln -s "$staging" "$ge/wine-staging"
+
+  # Run only the Wine part of GE's patch script, and stop at the first patch that fails. The git
+  # commands need a full clone, and the only one that matters restores the generated configure script.
+  prep="$ge/patches/protonprep-valve-staging.sh"
+  grep -q '^ *pushd wine$' "$prep" || die "GE changed the layout of its patch script"
+  {
+    echo 'set -eo pipefail'
+    echo 'pushd() { builtin pushd "$@" >/dev/null; }; popd() { builtin popd >/dev/null; }'
+    # configure and config.h.in are generated again below, so changes to them are left out.
+    cat <<'EOF'
+apply_patch() {
+  awk '/^diff --git / {skip = /^diff --git a\/(configure|include\/config\.h\.in) /} !skip' "$1" |
+    patch -Np1 --no-backup-if-mismatch || { echo "FAILED $1"; exit 1; }
+}
+EOF
+    echo 'apply_all_in_dir() { local p; for p in "$1"/*.patch; do apply_patch "$p"; done; }'
+    awk '/^ *pushd wine$/ {on=1} on {print} on && /^ *popd$/ {exit}' "$prep" |
+      grep -vE '^ *(git (reset|clean|revert)|autoreconf|\./tools/make_requests)'
+  } >"$ge/notable-prep.sh"
+  echo "Applying GE's Wine patches"
+  (cd "$ge" && bash notable-prep.sh) >"$ge/notable-prep.log" 2>&1 ||
+    { tail -n 20 "$ge/notable-prep.log" >&2; die "GE's patches did not apply"; }
+
+  echo "Applying notable's patches"
+  for p in "$here/machine-type-attributes.patch" "$here/arm64ec-clang.patch" "$here/../menu-bar-height.patch"; do
+    patch -d "$wine" -Np1 -F0 --no-backup-if-mismatch -i "$p" || die "$(basename "$p") did not apply"
+  done
+  (cd "$wine" && XDG_CACHE_HOME="$ge" dlls/winevulkan/make_vulkan -x vk.xml -X video.xml &&
+    tools/make_requests && tools/make_specfiles && autoreconf -f) >"$ge/notable-generate.log" 2>&1 ||
+    { tail -n 20 "$ge/notable-generate.log" >&2; die "Wine's source generators failed"; }
+  touch "$ge/.notable-prepared"
+fi
+
+opt="-O2 -fwrapv -fno-strict-aliasing"
+arm="$opt -march=armv8.2-a"
+# GE aligns its ARM64 libraries to 64K.
+align="-Wl,-Xlink=-filealign:0x10000,-Xlink=-align:0x10000,-Xlink=-driver"
+mkdir -p "$build"
+cd "$build"
+if [ ! -e Makefile ]; then
+  echo "Configuring"
+  # The Linux side uses the system's compiler, the Windows side llvm-mingw.
+  CC=/usr/bin/gcc CXX=/usr/bin/g++ "$wine/configure" --enable-archs=arm64ec,aarch64,i386 \
+    --with-mingw=llvm-mingw --with-wayland --disable-tests \
+    CFLAGS="$arm -Wno-discarded-qualifiers" aarch64_CFLAGS="$arm" arm64ec_CFLAGS="$arm" \
+    i386_CFLAGS="$opt -mstackrealign -march=nocona -mfpmath=sse" >configure.log 2>&1 ||
+    { tail -n 20 configure.log >&2; die "configure failed"; }
+fi
+libs=()
+for n in kernelbase kernel32; do libs+=("$n/aarch64-windows/$n.dll" "$n/i386-windows/$n.dll"); done
+echo "Building"
+make -j"$jobs" aarch64_LDFLAGS="$align" arm64ec_LDFLAGS="$align" \
+  "${libs[@]/#/dlls/}" dlls/win32u/win32u.so >make.log 2>&1 ||
+  { grep -E 'error' make.log | head -n 20 >&2; die "the build failed"; }
+
+mkdir -p "$out"/{aarch64-windows,i386-windows,aarch64-unix}
+for f in "${libs[@]}"; do install -m644 "dlls/$f" "$out/${f#*/}"; done
+strip --strip-unneeded -o "$out/aarch64-unix/win32u.so" dlls/win32u/win32u.so
+chmod 755 "$out/aarch64-unix/win32u.so"
+
+echo "Checking against GE-Proton"
+exports() { llvm-readobj --coff-exports "$1" | awk '/HybridObject/ {ec=1} /Name:/ {print ec+0, $2}' | sort -u; }
+symbols() { nm -D --defined-only "$1" | awk '{print $NF}' | sort; }
+orig="$proton/files/lib/wine"
+bad=0
+for f in "${libs[@]}"; do
+  f="${f#*/}"
+  # Exactly the two new functions, in each of the views (ARM64 and x64) the file has.
+  want="$(exports "$orig/$f" | cut -d' ' -f1 | sort -u | while read -r v; do
+    printf '%s\n' "$v GetMachineTypeAttributes" "$v IsWow64GuestMachineSupported"; done | sort)"
+  got="$(diff <(exports "$orig/$f") <(exports "$out/$f") | sed -n 's/^\([<>]\) /\1/p' || true)"
+  if [ "$got" != "$(sed 's/^/>/' <<<"$want")" ]; then echo "exports differ in $f:" >&2; echo "$got" >&2; bad=1; fi
+done
+diff <(symbols "$orig/aarch64-unix/win32u.so") <(symbols "$out/aarch64-unix/win32u.so") >&2 || bad=1
+[ "$bad" = 0 ] || die "the new libraries do not match GE-Proton's"
+echo "Done: $out"
