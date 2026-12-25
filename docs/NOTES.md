@@ -73,6 +73,17 @@ version puts Wine's copies back, so the launcher compares versions and repairs t
 **Sound.** Live opens DirectSound at 44.1 kHz and reports the same 279 ms as on x86_64. A 12-second recording
 of the "Quick Start Beat" template had no gaps.
 
+**Processor load**, measured on 2026-12-25 with package 11.23-3 and a silent virtual output, at 44.1 kHz and
+the default buffer:
+
+| Set | Live's processor meter | Recording |
+|---|---|---|
+| "Quick Start Beat", 4 tracks | 25 to 27% | 70 s, no dropouts |
+| "Patience" demo song, 15 tracks | 69 to 104% | one 0.48 s dropout in 48 s; a second pass of 61 s did not repeat it |
+
+On the first start after "Authorize later", or after signing in, Live sets up its library for about three
+minutes. It ignores clicks until that is done.
+
 **File drops were refused** when the button was released right after the pointer entered the window.
 Dropping a file from an X11 test program on a Windows test program, on a separate desktop, twice each:
 
