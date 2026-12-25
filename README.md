@@ -46,12 +46,14 @@ USB audio interface without dropouts. Longer sessions and recording have not bee
 
 - **ARM64 runs Live through x86 emulation**, so expect it to handle fewer tracks and effects than
   the Mac version on the same computer. On the M1 MacBook Air, Live's 15-track demo song brings the
-  processor meter to about 90%; a 4-track template stays around 26%.
+  processor meter to about 90%, with 2 or 3 dropouts of up to half a second each time it plays; the
+  cause is not known yet. A 4-track template stays around 26% and played cleanly.
 - **Cannot be installed next to the Notable note-taking app** (`notable-bin`), which uses the same
   command name.
 - **Learn View and the Splice panel** can stay blank: the embedded browser's GPU process crashes.
 - **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
-  buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring.
+  buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring. Smaller
+  buffers in Live's audio settings help: see [the measurements](docs/NOTES.md#arm64).
 - **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
   with one command.
 - **Not tested yet:** playing MIDI keyboards, third-party plug-ins, Max for Live, Push, other Live editions,
