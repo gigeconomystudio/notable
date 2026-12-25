@@ -4,7 +4,7 @@ Runs your own copy of the Windows version of Ableton Live 12 on Omarchy (Arch Li
 
 The name is an anagram of Ableton. It has nothing to do with the note-taking app also called Notable.
 
-It runs on x86_64 computers and, as of version 11.23-2, on ARM64 ones such as Apple M1 Macs.
+It runs on x86_64 computers and on ARM64 ones such as Apple M1 Macs.
 
 It is a package with three parts: Wine with the fixes that Live needs, a setup command that installs
 Live from the zip you download from Ableton, and a launcher for the app menu.
