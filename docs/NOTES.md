@@ -80,7 +80,6 @@ standard one also works after `arm64/arm64ec-clang.patch`.
 
 ## Moving to a newer Wine
 
-
 Change `pkgver`, `_archrel` and the first two checksums in `PKGBUILD`. The Arch package and the source
 must be the same Wine version; `check()` compares the exported symbols.
 
