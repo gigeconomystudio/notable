@@ -160,7 +160,7 @@ ico="$(find "$(dirname "$(dirname "$exe")")/Resources/Icons" -iname 'live_*.ico'
 if [ -n "$ico" ] && command -v magick >/dev/null; then
   icons="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps"
   mkdir -p "$icons"
-  magick "$ico[-1]" -resize 256x256 "$icons/notable.png" 2>>"$log" || true
+  magick "${ico}[-1]" -resize 256x256 "$icons/notable.png" 2>>"$log" || true
 fi
 xdg-mime default notable.desktop x-scheme-handler/ableton 2>>"$log" || true
 
