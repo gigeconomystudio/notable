@@ -36,5 +36,5 @@ Contributions are accepted under the project's license, LGPL-2.1-or-later. Sign 
 
 ## AI-assisted work
 
-Allowed here; say so in the pull request. The first version was written with Claude. Wine itself does
-not accept AI-generated code, so do not send patches from this repository to Wine.
+Allowed here; say so in the pull request. Wine itself does not accept AI-generated code, so do not
+send patches from this repository to Wine.
