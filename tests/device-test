@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Test the MIDI and audio devices plugged into this computer with notable, without any clicks.
+
+Usage: tests/device-test [options]
+
+  --hidden        run Live on an invisible desktop (needs the package "sway")
+  --no-live       only check the Linux side; do not start Live
+  --no-identity   do not send the standard MIDI "who are you?" message
+  --touch SECS    also count the controls that respond while you move them
+  --submit        send the reports to the project as a GitHub issue (needs "gh")
+  --yes           do not ask before sending
+  --out DIR       where to write the reports (default: ./device-reports)
+
+A Live that is already open is only read, never changed or closed.
+Reports contain no user name, computer name or serial number.
+"""
+import argparse, glob, json, os, platform, re, shutil, signal, subprocess, sys, tempfile, time
+from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import report
+
+REPO = "gigeconomystudio/notable"
+IDENTITY_REQUEST = "F0 7E 7F 06 01 F7"  # MIDI standard; asks for maker and model, changes nothing
+
+
+def run(cmd, **kw):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=kw.pop("timeout", 15), **kw).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def parse_aconnect(text):
+    """Return {card number: {"client": id, "name": str, "ports": [(number, name)]}} for hardware."""
+    cards, cur = {}, None
+    for line in text.splitlines():
+        m = re.match(r"client (\d+): '(.*)' \[type=kernel,card=(\d+)", line)
+        if m:
+            cur = cards.setdefault(int(m[3]), {"client": int(m[1]), "name": m[2].strip(), "ports": []})
+        elif line.startswith("client "):
+            cur = None
+        elif cur is not None:
+            m = re.match(r"\s+(\d+) '(.*)'", line)
+            if m:
+                cur["ports"].append((int(m[1]), m[2].strip()))
+    return cards
+
+
+def find_devices(proc="/proc/asound", readable=None, writable=None):
+    """USB sound and MIDI devices, from ALSA."""
+    readable = parse_aconnect(run(["aconnect", "-i"]) if readable is None else readable)
+    writable = parse_aconnect(run(["aconnect", "-o"]) if writable is None else writable)
+    out = []
+    for path in sorted(glob.glob(proc + "/card[0-9]*")):
+        n = int(re.search(r"\d+$", path)[0])
+        try:
+            usb = open(path + "/usbid").read().strip()
+        except OSError:
+            continue
+        r, w = readable.get(n), writable.get(n)
+        name = (r or w or {}).get("name")
+        if not name:
+            m = re.search(r"^\s*%d \[.*?\]: \S+ - (.*)$" % n, open(proc + "/cards").read(), re.M)
+            name = m[1].strip() if m else usb
+        out.append({"name": name, "usb": usb, "client": (r or w or {}).get("client"),
+                    "in": r["ports"] if r else [], "out": w["ports"] if w else [],
+                    "playback": bool(glob.glob(path + "/pcm*p")), "capture": bool(glob.glob(path + "/pcm*c"))})
+    return out
+
+
+def parse_identity(text):
+    """Maker, family, model and firmware from a MIDI identity reply in aseqdump's output."""
+    m = re.search(r"F0 7E [0-9A-F]{2} 06 02 ((?:[0-9A-F]{2} ){8,}?)F7", text.upper().replace("\n", " ") + " ")
+    if not m:
+        return None
+    b = m[1].split()
+    maker = 3 if b[0] == "00" else 1
+    rest = b[maker:]
+    if len(rest) < 8:
+        return None
+    return {"maker": " ".join(b[:maker]), "family": " ".join(rest[:2]), "model": " ".join(rest[2:4]), "firmware": " ".join(rest[4:8])}
+
+
+def listen(port, seconds, before=None):
+    p = subprocess.Popen(["aseqdump", "-p", port], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace",
+                         env={**os.environ, "LC_ALL": "C"})
+    try:
+        time.sleep(0.4)
+        if before:
+            before()
+        time.sleep(seconds)
+    finally:
+        p.send_signal(signal.SIGINT)
+        try:
+            out = p.communicate(timeout=5)[0]
+        except subprocess.TimeoutExpired:
+            p.kill()
+            out = p.communicate()[0]
+    return out
+
+
+def ask_identity(dev):
+    for number, _ in dev["out"]:
+        port = f"{dev['client']}:{number}"
+        if number in [n for n, _ in dev["in"]]:
+            found = parse_identity(listen(port, 1.0, lambda: run(["aseqsend", "-p", port, IDENTITY_REQUEST])))
+            if found:
+                return found
+    return None
+
+
+def count_controls(text):
+    """Number of different notes, controllers and pitch wheels in aseqdump's output."""
+    seen = set()
+    for line in text.splitlines():
+        m = re.search(r"(Note on|Control change|Pitch bend|Program change)\s+(\d+)(?:, (?:note|controller) (\d+))?", line)
+        if m:
+            seen.add(m.groups())
+    return len(seen)
+
+
+# --- Live -------------------------------------------------------------------------------------
+
+def settings():
+    config = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "notable/config")
+    text = run(["bash", "-c", '[ -r "$1" ] && . "$1"; printf "%s\\n%s" "${NOTABLE_PREFIX:-$HOME/.local/share/notable}" '
+                '"${NOTABLE_WINE_ROOT:-/opt/notable}"', "_", config])
+    prefix, root = (text.split("\n") + ["", ""])[:2]
+    return (os.path.join(prefix, "pfx") if platform.machine() == "aarch64" else prefix), root
+
+
+def live_log(prefix):
+    logs = glob.glob(glob.escape(prefix) + "/drive_c/users/*/AppData/Roaming/Ableton/Live */Preferences/Log.txt")
+    return max(logs, key=os.path.getmtime) if logs else None
+
+
+def live_running(prefix):
+    for path in glob.glob("/proc/[0-9]*/environ"):
+        try:
+            env = open(path, "rb").read().split(b"\0")
+            cmd = open(os.path.dirname(path) + "/cmdline", "rb").read()
+        except OSError:
+            continue
+        if b"Ableton Live" in cmd and any(e.rstrip(b"/") == b"WINEPREFIX=" + prefix.encode() for e in env):
+            return True
+    return False
+
+
+def parse_live_log(text):
+    """What the last start of Live in this log says about devices. None until that part is complete."""
+    text = text[text.rfind(": info: Started: Live"):] if ": info: Started: Live" in text else ""
+    version = re.search(r"Started: Live ([\d.]+)", text)
+    if not version or "AMidiIO: Midi Devices:" not in text or "Audio In Out: Start finished" not in text:
+        return None
+    latency = re.search(r"Overall Latency: ([\d.]+) ms", text)
+    return {"version": version[1],
+            "midi_in": sorted(set(re.findall(r'MidiInDevice \[Name="(.*?)"', text))),
+            "midi_out": sorted(set(re.findall(r'MidiOutDevice \[Name="(.*?)"', text))),
+            "audio_out": sorted(set(re.findall(r"DirectSound: \d+\. DirectSound device: \w+ \((.*)\)", text))),
+            "audio_in": [n for n in sorted(set(re.findall(r"DirectCapture: \d+\. DirectCapture device: \w+ \((.*)\)", text)))
+                         if not n.startswith("Monitor of ")],
+            "latency_ms": float(latency[1]) if latency else None}
+
+
+def read_new(path, offset):
+    try:
+        with open(path, errors="replace") as f:
+            if os.path.getsize(path) >= offset:
+                f.seek(offset)
+            return f.read()
+    except OSError:
+        return ""
+
+
+def hidden_desktop(work):
+    if not shutil.which("sway"):
+        sys.exit("--hidden needs sway: sudo pacman -S sway")
+    conf = os.path.join(work, "sway.conf")
+    ready = os.path.join(work, "display")
+    with open(conf, "w") as f:
+        f.write("xwayland force\noutput HEADLESS-1 resolution 1920x1080\ndefault_border none\n"
+                f"exec 'echo $DISPLAY > {ready}'\n")
+    env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DISPLAY", "SWAYSOCK", "HYPRLAND_INSTANCE_SIGNATURE")}
+    env.update(WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1")
+    p = subprocess.Popen(["sway", "-c", conf], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(100):
+        if os.path.exists(ready) and open(ready).read().strip():
+            env["DISPLAY"] = open(ready).read().strip()
+            return p, env
+        time.sleep(0.1)
+    p.terminate()
+    sys.exit("the invisible desktop did not start")
+
+
+def ask_live(hidden, wait=180):
+    """Read a running Live's log, or start Live, read its log and close it again."""
+    prefix, root = settings()
+    if live_running(prefix):
+        print("Live is already open: reading its log only. Devices plugged in after it started may be missing.")
+        path = live_log(prefix)
+        return parse_live_log(read_new(path, 0)) if path else None
+    if not shutil.which("notable"):
+        print("notable is not installed; skipping Live.")
+        return None
+    path = live_log(prefix)
+    offset = os.path.getsize(path) if path else 0
+    desktop, env = None, dict(os.environ)
+    with tempfile.TemporaryDirectory() as work:
+        if hidden:
+            desktop, env = hidden_desktop(work)
+        try:
+            print("Starting Live (up to 3 minutes) ...")
+            started = time.time()
+            live = subprocess.Popen(["notable"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            found = None
+            while time.time() - started < wait and found is None:
+                time.sleep(2)
+                now = live_log(prefix)
+                if now:
+                    found = parse_live_log(read_new(now, offset if now == path else 0))
+                if found is None and live.poll() not in (None, 0):
+                    break
+            if found:
+                found["start_seconds"] = round(time.time() - started)
+            time.sleep(8)  # let Live finish loading before it is asked to close
+            wine_env = {**env, "WINEPREFIX": prefix, "WINEDEBUG": "-all"}
+            exe = run(["bash", "-c", 'ls -d "$1"/drive_c/ProgramData/Ableton/Live*/Program/Ableton\\ Live*.exe | tail -n1', "_", prefix]).strip()
+            subprocess.Popen([root + "/bin/wine", "taskkill.exe", "/im", os.path.basename(exe)], env=wine_env,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            # The welcome window of an unauthorized Live ignores this; Live is then stopped below.
+            for _ in range(20):
+                if not live_running(prefix):
+                    break
+                time.sleep(1)
+            else:
+                run([root + "/bin/wineserver", "-k"], env=wine_env, timeout=20)
+            return found
+        finally:
+            if desktop:
+                desktop.terminate()
+                desktop.wait(10)
+
+
+def in_live(names, listed):
+    """True if every one of the device's names shows up in Live's list. Windows cuts names at 31 characters."""
+    if not names:
+        return None
+    return all(any(n[:24] in have or have in n for have in listed) for n in names)
+
+
+# --- Report -----------------------------------------------------------------------------------
+
+def system():
+    osr = dict(re.findall(r'^(\w+)="?(.*?)"?$', open("/etc/os-release").read(), re.M)) if os.path.exists("/etc/os-release") else {}
+    return {"arch": platform.machine(), "distro": osr.get("ID", "unknown"),
+            "kernel": re.match(r"[\d.]+", platform.release())[0].rstrip("."), "page_size": os.sysconf("SC_PAGE_SIZE"),
+            "notable": (run(["pacman", "-Q", "notable"]).split() + ["", ""])[1] or None}
+
+
+def build(dev, live, identity, controls, sysinfo):
+    r = {"schema": 1, "date": date.today().isoformat(), "device": report.clean(dev["name"]), "usb": dev["usb"],
+         "system": sysinfo, "linux": {"midi_in": len(dev["in"]), "midi_out": len(dev["out"]), "playback": dev["playback"], "capture": dev["capture"]},
+         "identity": identity, "controls_seen": controls, "live": None}
+    if live:
+        r["live"] = {"version": live["version"], "midi_in": in_live([n for _, n in dev["in"]], live["midi_in"]),
+                     "midi_out": in_live([n for _, n in dev["out"]], live["midi_out"]),
+                     "playback": in_live([dev["name"]], live["audio_out"]) if dev["playback"] else None,
+                     "capture": in_live([dev["name"]], live["audio_in"]) if dev["capture"] else None,
+                     "latency_ms": live["latency_ms"]}
+    return r
+
+
+def submit(reports, yes):
+    if not shutil.which("gh"):
+        sys.exit("--submit needs the GitHub command line: sudo pacman -S github-cli, then: gh auth login")
+    for r in reports:
+        body = "Made by `tests/device-test`.\n\n```json\n" + json.dumps(r, indent=2) + "\n```\n"
+        print("\nThis will be posted publicly from your GitHub account:\n\n" + body)
+        if not yes and input("Send it? [y/N] ").strip().lower() != "y":
+            continue
+        subprocess.run(["gh", "issue", "create", "-R", REPO, "--title", "Device report: " + r["device"], "--body", body], check=True)
+
+
+def main():
+    p = argparse.ArgumentParser(usage=__doc__.split("\n\n", 1)[1], add_help=True)
+    for flag in ("--hidden", "--no-live", "--no-identity", "--submit", "--yes"):
+        p.add_argument(flag, action="store_true")
+    p.add_argument("--touch", type=int, default=0)
+    p.add_argument("--out", default="device-reports")
+    a = p.parse_args()
+    for tool in ("aconnect", "aseqdump", "aseqsend"):
+        if not shutil.which(tool):
+            sys.exit(f"{tool} is missing: sudo pacman -S alsa-utils")
+
+    devices = find_devices()
+    if not devices:
+        sys.exit("No USB MIDI or audio device found. Plug one in, switch it on and try again.")
+    print("Found: " + ", ".join(d["name"] for d in devices))
+    extra = []
+    for d in devices:
+        identity = None if a.no_identity else ask_identity(d)
+        controls = None
+        if a.touch and d["in"]:
+            print(f"Move every knob, fader, wheel and pad on {d['name']} for {a.touch} seconds ...")
+            controls = count_controls(listen(",".join(f"{d['client']}:{n}" for n, _ in d["in"]), a.touch))
+        extra.append((identity, controls))
+    live = None if a.no_live else ask_live(a.hidden)
+    sysinfo = system()
+    reports = [build(d, live, i, c, sysinfo) for d, (i, c) in zip(devices, extra)]
+
+    os.makedirs(a.out, exist_ok=True)
+    failed = False
+    for r in reports:
+        report.check(r)
+        path = os.path.join(a.out, report.filename(r))
+        with open(path, "w") as f:
+            json.dump(r, f, indent=2)
+            f.write("\n")
+        print(f"\n{r['device']} ({r['usb']}): {report.verdict(r)}\n  {report.details(r)}\n  {path}")
+        failed |= report.verdict(r) == "problem"
+    if a.submit:
+        submit(reports, a.yes)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

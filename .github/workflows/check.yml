@@ -1,0 +1,29 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Scripts
+        run: |
+          for f in notable notable-setup install.sh arm64/wine arm64/build-libs PKGBUILD; do bash -n "$f"; done
+          shellcheck -S warning notable notable-setup install.sh arm64/wine arm64/build-libs
+      - name: Checksums in PKGBUILD
+        run: |
+          bash -c 'set -eu; . ./PKGBUILD; for i in "${!source[@]}"; do echo "${sha256sums[$i]}  ${source[$i]}"; done' | sha256sum -c
+      - name: Device pipeline
+        run: |
+          python3 -m unittest discover tests
+          shopt -s nullglob
+          reports=(tests/reports/*.json)
+          [ ${#reports[@]} = 0 ] || python3 tests/report.py check "${reports[@]}"
+          python3 tests/report.py table --check

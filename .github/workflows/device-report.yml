@@ -1,0 +1,32 @@
+name: Device report
+# Checks reports that tests/device-test sends as issues. The issue text is untrusted: it only
+# reaches the checker through standard input, and is never run or put into a command.
+on:
+  issues:
+    types: [opened, edited]
+permissions:
+  contents: read
+  issues: write
+jobs:
+  check:
+    if: startsWith(github.event.issue.title, 'Device report:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the report
+        env:
+          BODY: ${{ github.event.issue.body }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          if printf '%s' "$BODY" | python3 tests/report.py check - > result.txt; then
+            gh issue edit "$ISSUE" --add-label device-report --remove-label needs-fix
+          else
+            gh issue edit "$ISSUE" --add-label needs-fix --remove-label device-report
+            { echo "This report could not be read. Please send it again with \`tests/device-test --submit\`."; echo; echo '```'; cat result.txt; echo '```'; } |
+              gh issue comment "$ISSUE" --body-file -
+          fi

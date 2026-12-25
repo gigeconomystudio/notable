@@ -5,3 +5,5 @@ wine-*/
 *.pkg.tar.*
 *.tar.xz
 *.log
+__pycache__/
+device-reports/

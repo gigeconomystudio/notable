@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "date": "2026-12-25",
+  "device": "DDJ-FLX10",
+  "usb": "2b73:0041",
+  "system": {
+    "arch": "aarch64",
+    "distro": "archarm",
+    "kernel": "7.3.0",
+    "page_size": 16384,
+    "notable": null
+  },
+  "linux": {
+    "midi_in": 1,
+    "midi_out": 1,
+    "playback": true,
+    "capture": true
+  },
+  "identity": null,
+  "controls_seen": null,
+  "live": {
+    "version": "12.4.17",
+    "midi_in": true,
+    "midi_out": true,
+    "playback": true,
+    "capture": true,
+    "latency_ms": 279.0
+  }
+}
