@@ -51,7 +51,9 @@ USB audio interface without dropouts. Longer sessions and recording have not bee
 - **Learn View and the Splice panel** can stay blank: the embedded browser's GPU process crashes.
 - **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
   buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring.
-- **Not tested yet:** MIDI keyboards, third-party plug-ins, Max for Live, Push, other Live editions,
+- **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
+  with one command.
+- **Not tested yet:** playing MIDI keyboards, third-party plug-ins, Max for Live, Push, other Live editions,
   AMD and Intel graphics, other desktops.
 
 Need Push, Max for Live or low-latency audio today? Look at
