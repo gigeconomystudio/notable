@@ -6,7 +6,7 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=3
+pkgrel=4
 _archrel=1
 _ge=GE-Proton11-19
 # The Wine and wine-staging commits that GE-Proton release uses.
@@ -46,7 +46,7 @@ source_aarch64=("$_github/GloriousEggroll/proton-ge-custom/releases/download/$_g
                 "ge-staging-$_gestaging.tar.gz::$_github/wine-staging/wine-staging/archive/$_gestaging.tar.gz"
                 "$_github/mstorsjo/llvm-mingw/releases/download/$_llvm/llvm-mingw-$_llvm-ucrt-ubuntu-22.04-aarch64.tar.xz")
 sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
-            '2ecc28a8fcec97c102226037f1a8161329263142d498ac5eb1afbd9b6b28a800'
+            'b5209b31a3fa2fb9a31d1d1ec54c39df5d5f66bfe13978044f35e40acd328497'
             '6c37e14e88a9013cf682bf58e3e8054b2173a7cee6b8d0dc3eb8bb26709df692'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
