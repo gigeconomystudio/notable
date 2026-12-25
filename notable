@@ -55,4 +55,13 @@ done
 
 # Live scans its working directory at startup, so start in its own folder.
 cd -- "$(dirname -- "$exe")" || die "cannot open Live's program folder"
-exec "$wine" "./$(basename -- "$exe")" "${args[@]}"
+
+# ARM64 computers mix fast and slow cores. Linux puts part of Live's sound work on the slow ones, which
+# then hold up the rest. Keep Live on the fast cores if there are at least four.
+run=()
+if [ -n "$arm64" ] && [ "${NOTABLE_FAST_CORES:-yes}" != no ]; then
+  fast="$(grep -H . /sys/devices/system/cpu/cpu[0-9]*/cpu_capacity 2>/dev/null | sed 's|.*/cpu\([0-9]*\)/cpu_capacity:| \1 |' |
+    sort -k2,2nr | awk 'NR == 1 {max = $2} $2 == max {n++; list = list sep $1; sep = ","} END {if (n >= 4 && n < NR) print list}')"
+  [ -z "$fast" ] || ! taskset -c "$fast" true 2>/dev/null || run=(taskset -c "$fast")
+fi
+exec ${run[@]+"${run[@]}"} "$wine" "./$(basename -- "$exe")" "${args[@]}"
