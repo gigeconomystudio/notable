@@ -1,0 +1,131 @@
+user32, winex11: accept quick file drops from other programs
+
+A drop right after the pointer entered the window was refused: the first reply to the other program
+still said "no", although the window had accepted, and a reply could stay unsent until too late.
+
+The user32 part is patch 0101 of ableton-linux (https://github.com/shibco/ableton-linux, LGPL-2.1),
+which includes a fix from upstream Wine commit 8ca473d0. The winex11 part is from their patch 0034.
+
+Against the Wine tree of GE-Proton11-19, after GE's own patches.
+
+diff --git i/dlls/user32/clipboard.c w/dlls/user32/clipboard.c
+index f2b6ac9..c111a96 100644
+--- i/dlls/user32/clipboard.c
++++ w/dlls/user32/clipboard.c
+@@ -684,6 +684,18 @@ static struct data_object *data_object_from_IDataObject( IDataObject *iface )
+     return CONTAINING_RECORD( iface, struct data_object, IDataObject_iface );
+ }
+ 
++static void data_object_release_drop_target( struct data_object *object, BOOL leave )
++{
++    HRESULT hr;
++
++    if (!object->drop_target) return;
++    if (leave && FAILED(hr = IDropTarget_DragLeave( object->drop_target )))
++        WARN( "IDropTarget_DragLeave returned %#lx\n", hr );
++    TRACE( "dnd target=%p event=release leave=%u\n", object->drop_target, leave );
++    IDropTarget_Release( object->drop_target );
++    object->drop_target = NULL;
++}
++
+ struct format_iterator
+ {
+     IEnumFORMATETC IEnumFORMATETC_iface;
+@@ -862,13 +874,7 @@ static ULONG WINAPI data_object_Release( IDataObject *iface )
+ 
+     if (!ref)
+     {
+-        if (object->drop_target)
+-        {
+-            HRESULT hr = IDropTarget_DragLeave( object->drop_target );
+-            if (FAILED(hr)) WARN( "IDropTarget_DragLeave returned %#lx\n", hr );
+-            IDropTarget_Release( object->drop_target );
+-        }
+-
++        data_object_release_drop_target( object, TRUE );
+         free( object );
+     }
+ 
+@@ -1158,7 +1164,9 @@ void drag_drop_leave(void)
+ 
+     TRACE("DND Operation canceled\n");
+ 
+-    if ((object = get_data_object( TRUE ))) IDataObject_Release( &object->IDataObject_iface );
++    if (!(object = get_data_object( TRUE ))) return;
++    data_object_release_drop_target( object, TRUE );
++    IDataObject_Release( &object->IDataObject_iface );
+ }
+ 
+ DWORD drag_drop_drag( HWND hwnd, POINT point, DWORD effect )
+@@ -1179,13 +1187,8 @@ DWORD drag_drop_drag( HWND hwnd, POINT point, DWORD effect )
+         /* Notify OLE of DragEnter. Result determines if we accept */
+         HWND dropTargetWindow;
+ 
+-        if (object->drop_target)
+-        {
+-            hr = IDropTarget_DragLeave( object->drop_target );
+-            if (FAILED(hr)) WARN( "IDropTarget_DragLeave returned %#lx\n", hr );
+-            IDropTarget_Release( object->drop_target );
+-            object->drop_target = NULL;
+-        }
++        data_object_release_drop_target( object, TRUE );
++        object->target_effect = DROPEFFECT_NONE;
+ 
+         dropTargetWindow = hwnd;
+         do { object->drop_target = get_droptarget_pointer( dropTargetWindow ); }
+@@ -1194,15 +1197,18 @@ DWORD drag_drop_drag( HWND hwnd, POINT point, DWORD effect )
+ 
+         if (object->drop_target)
+         {
+-            DWORD effect_ignore = effect;
++            DWORD target_effect = effect;
+             hr = IDropTarget_DragEnter( object->drop_target, &object->IDataObject_iface,
+-                                        MK_LBUTTON, pointl, &effect_ignore );
+-            if (hr == S_OK) TRACE( "the application accepted the drop (effect = %ld)\n", effect_ignore );
++                                        MK_LBUTTON, pointl, &target_effect );
++            if (hr == S_OK)
++            {
++                object->target_effect = target_effect;
++                TRACE( "the application accepted the drop (effect = %ld)\n", target_effect );
++            }
+             else
+             {
+                 WARN( "IDropTarget_DragEnter returned %#lx\n", hr );
+-                IDropTarget_Release( object->drop_target );
+-                object->drop_target = NULL;
++                data_object_release_drop_target( object, FALSE );
+             }
+         }
+     }
+@@ -1276,8 +1282,6 @@ DWORD drag_drop_drop( HWND hwnd )
+     {
+         HRESULT hr = IDropTarget_DragLeave( object->drop_target );
+         if (FAILED(hr)) WARN( "IDropTarget_DragLeave returned %#lx\n", hr );
+-        IDropTarget_Release( object->drop_target );
+-        object->drop_target = NULL;
+     }
+ 
+     if (drop_file)
+@@ -1306,6 +1310,8 @@ DWORD drag_drop_drop( HWND hwnd )
+         }
+     }
+ 
++    data_object_release_drop_target( object, FALSE );
++
+     TRACE("effectRequested(0x%lx) accept(%d) performed(0x%lx) at x(%ld),y(%ld)\n",
+           object->target_effect, accept, effect, object->target_pos.x, object->target_pos.y);
+ 
+diff --git i/dlls/winex11.drv/event.c w/dlls/winex11.drv/event.c
+index d838e49..d7f72a9 100644
+--- i/dlls/winex11.drv/event.c
++++ w/dlls/winex11.drv/event.c
+@@ -1849,6 +1849,9 @@ static void handle_xdnd_position_event( HWND hwnd, XClientMessageEvent *event )
+     e.data.l[3] = 0; /* Empty Rect */
+     e.data.l[4] = drop_effect_to_xdnd_action( effect );
+     XSendEvent( event->display, event->data.l[0], False, NoEventMask, (XEvent *)&e );
++    /* The source may keep sending positions without waiting for a reply.  Flush
++     * each status before a queued XdndLeave can overtake the acceptance. */
++    XFlush( event->display );
+ }
+ 
+ 

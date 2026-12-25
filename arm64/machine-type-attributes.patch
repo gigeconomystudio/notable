@@ -1,0 +1,122 @@
+kernelbase, kernel32: add GetMachineTypeAttributes and IsWow64GuestMachineSupported
+
+Live's installer (Inno Setup 6.4) asks GetMachineTypeAttributes whether x64 programs can run. Without
+it, setup sees only x86 and ARM64 and stops with "This program does not support the version of Windows
+your computer is running".
+
+Against the Wine tree of GE-Proton11-19, after GE's own patches.
+
+diff --git i/dlls/kernel32/kernel32.spec w/dlls/kernel32/kernel32.spec
+index 993130d..825bb0c 100644
+--- i/dlls/kernel32/kernel32.spec
++++ w/dlls/kernel32/kernel32.spec
+@@ -732,6 +732,7 @@
+ # @ stub GetLongPathNameTransactedA
+ # @ stub GetLongPathNameTransactedW
+ @ stdcall -import GetLongPathNameW(wstr ptr long)
++@ stdcall -import GetMachineTypeAttributes(long ptr)
+ @ stdcall GetMailslotInfo(long ptr ptr ptr ptr)
+ @ stdcall GetMaximumProcessorCount(long)
+ @ stdcall GetMaximumProcessorGroupCount()
+@@ -1027,6 +1028,7 @@
+ @ stdcall -import IsValidLocaleName(wstr)
+ @ stdcall -import IsValidNLSVersion(long wstr ptr)
+ # @ stub IsValidUILanguage
++@ stdcall -import IsWow64GuestMachineSupported(long ptr)
+ @ stdcall -import IsWow64Process(ptr ptr)
+ @ stdcall -import IsWow64Process2(ptr ptr ptr)
+ @ stdcall -import K32EmptyWorkingSet(long)
+diff --git i/dlls/kernelbase/kernelbase.spec w/dlls/kernelbase/kernelbase.spec
+index 411a5ce..e2c335c 100644
+--- i/dlls/kernelbase/kernelbase.spec
++++ w/dlls/kernelbase/kernelbase.spec
+@@ -588,6 +588,7 @@
+ @ stdcall GetLogicalProcessorInformationEx(long ptr ptr)
+ @ stdcall GetLongPathNameA(str ptr long)
+ @ stdcall GetLongPathNameW(wstr ptr long)
++@ stdcall GetMachineTypeAttributes(long ptr)
+ @ stdcall GetMappedFileNameA(long ptr ptr long)
+ @ stdcall GetMappedFileNameW(long ptr ptr long)
+ # @ stub GetMemoryErrorHandlingCapabilities
+@@ -926,6 +927,7 @@
+ @ stdcall IsValidSecurityDescriptor(ptr)
+ @ stdcall IsValidSid(ptr)
+ @ stdcall IsWellKnownSid(ptr long)
++@ stdcall IsWow64GuestMachineSupported(long ptr)
+ @ stdcall IsWow64Process(ptr ptr)
+ @ stdcall IsWow64Process2(ptr ptr ptr)
+ @ stdcall K32EmptyWorkingSet(long) EmptyWorkingSet
+diff --git i/dlls/kernelbase/process.c w/dlls/kernelbase/process.c
+index cde3538..b37ffd1 100644
+--- i/dlls/kernelbase/process.c
++++ w/dlls/kernelbase/process.c
+@@ -1391,6 +1391,56 @@ BOOL WINAPI GetProcessInformation( HANDLE process, PROCESS_INFORMATION_CLASS inf
+ }
+ 
+ 
++/*********************************************************************
++ *           GetMachineTypeAttributes   (kernelbase.@)
++ */
++HRESULT WINAPI GetMachineTypeAttributes( USHORT machine, MACHINE_ATTRIBUTES *attributes )
++{
++    SYSTEM_SUPPORTED_PROCESSOR_ARCHITECTURES_INFORMATION machines[8];
++    unsigned int attrs = 0;
++    HANDLE process = 0;
++    NTSTATUS status;
++    ULONG i;
++
++    status = NtQuerySystemInformationEx( SystemSupportedProcessorArchitectures, &process, sizeof(process),
++                                         machines, sizeof(machines), NULL );
++    if (status) return HRESULT_FROM_NT( status );
++
++    for (i = 0; machines[i].Machine; i++)
++    {
++        if (machines[i].Machine == machine)
++        {
++            if (machines[i].UserMode) attrs |= UserEnabled;
++            if (machines[i].KernelMode) attrs |= KernelEnabled;
++            if (machines[i].WoW64Container) attrs |= Wow64Container;
++            break;
++        }
++        /* x64 code runs in ARM64EC processes, so it is not listed as a separate machine */
++        if (machines[i].Native && machines[i].Machine == IMAGE_FILE_MACHINE_ARM64 &&
++            machine == IMAGE_FILE_MACHINE_AMD64)
++        {
++            attrs = UserEnabled;
++            break;
++        }
++    }
++    *attributes = attrs;
++    return S_OK;
++}
++
++
++/*********************************************************************
++ *           IsWow64GuestMachineSupported   (kernelbase.@)
++ */
++HRESULT WINAPI IsWow64GuestMachineSupported( USHORT machine, BOOL *supported )
++{
++    MACHINE_ATTRIBUTES attrs;
++    HRESULT hr = GetMachineTypeAttributes( machine, &attrs );
++
++    if (SUCCEEDED(hr)) *supported = !!(attrs & Wow64Container);
++    return hr;
++}
++
++
+ /*********************************************************************
+  *           OpenProcess   (kernelbase.@)
+  */
+diff --git i/include/winbase.h w/include/winbase.h
+index 3b22871..459337c 100644
+--- i/include/winbase.h
++++ w/include/winbase.h
+@@ -2143,6 +2143,8 @@ WINADVAPI  BOOL        WINAPI IsValidAcl(PACL);
+ WINADVAPI  BOOL        WINAPI IsValidSecurityDescriptor(PSECURITY_DESCRIPTOR);
+ WINADVAPI  BOOL        WINAPI IsValidSid(PSID);
+ WINADVAPI  BOOL        WINAPI IsWellKnownSid(PSID,WELL_KNOWN_SID_TYPE);
++WINBASEAPI HRESULT     WINAPI GetMachineTypeAttributes(USHORT,MACHINE_ATTRIBUTES*);
++WINBASEAPI HRESULT     WINAPI IsWow64GuestMachineSupported(USHORT,BOOL*);
+ WINBASEAPI BOOL        WINAPI IsWow64Process(HANDLE,PBOOL);
+ WINBASEAPI BOOL        WINAPI IsWow64Process2(HANDLE,USHORT*,USHORT*);
+ WINADVAPI  BOOL        WINAPI ImpersonateLoggedOnUser(HANDLE);
