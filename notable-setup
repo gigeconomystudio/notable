@@ -106,7 +106,7 @@ case "${1:-}" in -h|--help) sed -n '2,4s/^# //p' "$0"; exit 0 ;; esac
 
 zip="${1:-}"
 if [ -z "$zip" ]; then
-  zip="$(find "$HOME/Downloads" -maxdepth 1 -iname 'ableton_live_*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2-)"
+  zip="$(find "$HOME/Downloads" -maxdepth 1 -iname 'ableton_live_*.zip' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -n1 | cut -d' ' -f2- || true)"
   [ -n "$zip" ] || die "no ableton_live_*.zip in ~/Downloads. Get it from ableton.com, then run: notable-setup FILE.zip"
 fi
 [ -f "$zip" ] || die "file not found: $zip"
