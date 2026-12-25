@@ -2,11 +2,11 @@
 #
 # x86_64: Arch's own Wine build with one library (win32u.so) rebuilt from the matching
 # source plus menu-bar-height.patch.
-# aarch64: GE-Proton with that library, kernelbase and kernel32 rebuilt; see arm64/build-libs.
+# aarch64: GE-Proton with that library and four more rebuilt; see arm64/build-libs.
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=2
+pkgrel=3
 _archrel=1
 _ge=GE-Proton11-19
 # The Wine and wine-staging commits that GE-Proton release uses.

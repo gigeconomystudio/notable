@@ -73,9 +73,19 @@ version puts Wine's copies back, so the launcher compares versions and repairs t
 **Sound.** Live opens DirectSound at 44.1 kHz and reports the same 279 ms as on x86_64. A 12-second recording
 of the "Quick Start Beat" template had no gaps.
 
+**File drops were refused** when the button was released right after the pointer entered the window.
+Dropping a file from an X11 test program on a Windows test program, on a separate desktop, twice each:
+
+| Package | Drops accepted |
+|---|---|
+| Without `arm64/file-drop.patch` | 1 of 4 and 1 of 4 |
+| With it | 4 of 4 and 4 of 4 |
+
+Dropping into Live itself has not been tested. The x86_64 package does not have this fix.
+
 **Building.** GE's ARM64 libraries are ARM64X hybrids as well, so `arm64/build-libs` needs llvm-mingw.
-It applies GE's own Wine patches first, because `win32u.so` has to match GE's wineserver, and then
-checks that the exports differ from GE's only by the two new functions. GE uses a patched LLVM; the
+It applies GE's own Wine patches first, because the libraries have to match GE's wineserver, and
+then checks that the exports differ from GE's only by the two new functions. GE uses a patched LLVM; the
 standard one also works after `arm64/arm64ec-clang.patch`.
 
 ## Moving to a newer Wine
