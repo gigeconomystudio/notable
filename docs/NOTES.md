@@ -89,6 +89,22 @@ four. The same demo song from the start, meter read at 23 points in 52 seconds, 
 | All 8 | 87% and 88% | 103% and 103% |
 | The 4 fast ones | 69% and 69% | 90% and 88% |
 
+**Dropouts.** Over the whole demo song (153 s) on the fast cores with a 512-sample output buffer, two passes
+had 3 cuts each, 110 to 530 ms long and never at the same place. Raising Live's sound threads to nice
+-11 through RealtimeKit left 3 and 2, so priority is not the cause.
+
+**Smaller buffers.** Live's own test tone, 11 seconds per size, on a silent virtual output:
+
+| Output buffer | Glitches |
+|---|---|
+| 4096 (default), 1024, 512 | 0 |
+| 256 | 119 |
+
+Live reports 46 ms overall with input and output at 1024 samples, and 35 ms with the output at 512. Not
+yet checked on a real audio interface.
+
+**Dropping a file** from another program into Live's arrangement made a new track with the clip.
+
 On the first start after "Authorize later", or after signing in, Live sets up its library for about three
 minutes. It ignores clicks until that is done.
 
@@ -100,7 +116,7 @@ Dropping a file from an X11 test program on a Windows test program, on a separat
 | Without `arm64/file-drop.patch` | 1 of 4 and 1 of 4 |
 | With it | 4 of 4 and 4 of 4 |
 
-Dropping into Live itself has not been tested. The x86_64 package does not have this fix.
+The x86_64 package does not have this fix.
 
 **Building.** GE's ARM64 libraries are ARM64X hybrids as well, so `arm64/build-libs` needs llvm-mingw.
 It applies GE's own Wine patches first, because the libraries have to match GE's wineserver, and
