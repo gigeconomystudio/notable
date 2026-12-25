@@ -47,7 +47,7 @@ source_aarch64=("$_github/GloriousEggroll/proton-ge-custom/releases/download/$_g
                 "$_github/mstorsjo/llvm-mingw/releases/download/$_llvm/llvm-mingw-$_llvm-ucrt-ubuntu-22.04-aarch64.tar.xz")
 sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
             '2ecc28a8fcec97c102226037f1a8161329263142d498ac5eb1afbd9b6b28a800'
-            'f37c576b7c9777609aa117dce32a911147c563ed043adc64411c43a44da76af1'
+            '6c37e14e88a9013cf682bf58e3e8054b2173a7cee6b8d0dc3eb8bb26709df692'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
                    'b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f')
