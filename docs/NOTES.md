@@ -73,13 +73,21 @@ version puts Wine's copies back, so the launcher compares versions and repairs t
 **Sound.** Live opens DirectSound at 44.1 kHz and reports the same 279 ms as on x86_64. A 12-second recording
 of the "Quick Start Beat" template had no gaps.
 
-**Processor load**, measured on 2026-12-25 with package 11.23-3 and a silent virtual output, at 44.1 kHz and
+**Processor load** on all cores, measured on 2026-12-25 with package 11.23-3 and a silent virtual output, at 44.1 kHz and
 the default buffer:
 
 | Set | Live's processor meter | Recording |
 |---|---|---|
 | "Quick Start Beat", 4 tracks | 25 to 27% | 70 s, no dropouts |
 | "Patience" demo song, 15 tracks | 69 to 104% | one 0.48 s dropout in 48 s; a second pass of 61 s did not repeat it |
+
+**Fast cores.** The launcher keeps Live on the fast cores of an ARM64 processor if there are at least
+four. The same demo song from the start, meter read at 23 points in 52 seconds, two runs each:
+
+| Cores | Average | Highest |
+|---|---|---|
+| All 8 | 87% and 88% | 103% and 103% |
+| The 4 fast ones | 69% and 69% | 90% and 88% |
 
 On the first start after "Authorize later", or after signing in, Live sets up its library for about three
 minutes. It ignores clicks until that is done.
