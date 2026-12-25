@@ -45,7 +45,64 @@ ending with a clean exit. Before the fix it failed within minutes.
 - ASIO. WineASIO has not been tried. With DirectSound at its default buffer, Live reported 279 ms of
   overall latency (8192 samples in, 186 ms of that).
 
+## ARM64
+
+Found on 2026-12-24 on a MacBook Air (M1, 16K pages) with GE-Proton11-19-aarch64, started through
+`userpages 4k`.
+
+**The installer refused to run** ("This program does not support the version of Windows your computer
+is running"). Live's installer (Inno Setup 6.4.0) asks `GetMachineTypeAttributes`, which this Proton
+lacks, so it saw only x86 and ARM64. `arm64/machine-type-attributes.patch` adds it, together with
+`IsWow64GuestMachineSupported`. The installer's log then lists `x86 x64 Arm64`, and it finished in
+about 80 seconds. It also logs that it could not set permissions on Live's folder ("Helper: Response
+message has wrong size"); no effect was seen.
+
+**The window resizes without end** here too. Size of the drawing area, sampled for 3 seconds, twice
+each, in the same Proton:
+
+| `win32u.so` | Size changes |
+|---|---|
+| GE-Proton's own | 1181 and 1193 |
+| With `menu-bar-height.patch` | 0 and 0 |
+
+**C++ runtime.** Every copy in a new Proton folder is Wine's. Ableton's installer replaces the ones in
+`system32`, but not in `syswow64`. In Microsoft's x64 package, the files marked `_arm64` are ARM64X
+hybrids: x64 programs load them, without emulation. `notable-setup` uses those on ARM64. A new Proton
+version puts Wine's copies back, so the launcher compares versions and repairs them first.
+
+**Sound.** Live opens DirectSound at 44.1 kHz and reports the same 279 ms as on x86_64. A 12-second recording
+of the "Quick Start Beat" template had no gaps.
+
+**Processor load**, measured on 2026-12-25 with package 11.23-3 and a silent virtual output, at 44.1 kHz and
+the default buffer:
+
+| Set | Live's processor meter | Recording |
+|---|---|---|
+| "Quick Start Beat", 4 tracks | 25 to 27% | 70 s, no dropouts |
+| "Patience" demo song, 15 tracks | 69 to 104% | one 0.48 s dropout in 48 s; a second pass of 61 s did not repeat it |
+
+On the first start after "Authorize later", or after signing in, Live sets up its library for about three
+minutes. It ignores clicks until that is done.
+
+**File drops were refused** when the button was released right after the pointer entered the window.
+Dropping a file from an X11 test program on a Windows test program, on a separate desktop, twice each:
+
+| Package | Drops accepted |
+|---|---|
+| Without `arm64/file-drop.patch` | 1 of 4 and 1 of 4 |
+| With it | 4 of 4 and 4 of 4 |
+
+Dropping into Live itself has not been tested. The x86_64 package does not have this fix.
+
+**Building.** GE's ARM64 libraries are ARM64X hybrids as well, so `arm64/build-libs` needs llvm-mingw.
+It applies GE's own Wine patches first, because the libraries have to match GE's wineserver, and
+then checks that the exports differ from GE's only by the two new functions. GE uses a patched LLVM; the
+standard one also works after `arm64/arm64ec-clang.patch`.
+
 ## Moving to a newer Wine
 
 Change `pkgver`, `_archrel` and the first two checksums in `PKGBUILD`. The Arch package and the source
 must be the same Wine version; `check()` compares the exported symbols.
+
+For ARM64, change `_ge` and the `sha256sums_aarch64`. Take `_gewine` and `_gestaging` from the `wine` and
+`wine-staging` submodules of that GE-Proton tag. `arm64/build-libs` stops if a patch no longer applies.

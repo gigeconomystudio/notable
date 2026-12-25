@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Installed as /opt/notable/bin/wine and wineserver on ARM64: runs GE-Proton like a plain Wine.
+# WINEPREFIX has to end in /pfx, because Proton keeps its own files in the folder above.
+set -u
+name="$(basename "$0")"
+proton="$(dirname "$(dirname "$(readlink -f "$0")")")/proton"
+export WINEPREFIX="${WINEPREFIX:-$HOME/.local/share/notable/pfx}"
+[ "${WINEPREFIX%/pfx}" != "$WINEPREFIX" ] || { echo "$name: WINEPREFIX must end in /pfx" >&2; exit 1; }
+
+# x86 programs expect 4K memory pages; Apple computers use 16K.
+pages=()
+if [ "$(getconf PAGESIZE)" != 4096 ]; then
+  command -v userpages >/dev/null || { echo "$name: the userpages command is needed on this computer" >&2; exit 1; }
+  pages=(userpages 4k)
+fi
+
+[ "$name" != wineserver ] || exec ${pages[@]+"${pages[@]}"} "$proton/files/bin/wineserver" "$@"
+
+export STEAM_COMPAT_DATA_PATH="${WINEPREFIX%/pfx}"
+# Proton wants a Steam folder but does not need Steam.
+export STEAM_COMPAT_CLIENT_INSTALL_PATH="$STEAM_COMPAT_DATA_PATH/steam"
+export SteamAppId=0 SteamGameId=0 PROTON_USE_XALIA=0 PYTHONDONTWRITEBYTECODE=1
+mkdir -p "$STEAM_COMPAT_CLIENT_INSTALL_PATH"
+# "run" hides a program's output, which is all winepath is for.
+case "${1:-}" in winepath*) verb=runinprefix ;; *) verb=run ;; esac
+exec ${pages[@]+"${pages[@]}"} python3 "$proton/proton" "$verb" "$@"

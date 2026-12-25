@@ -12,9 +12,24 @@ menu-bar-height.patch
   Makes the same change as patch 0029 of ableton-linux by shibco and
   contributors, https://github.com/shibco/ableton-linux, LGPL-2.1.
 
-The built package contains Wine 11.23 as packaged by Arch Linux, with
-win32u.so rebuilt from the Wine 11.23 source plus the patch above. PKGBUILD
-lists the exact source archives and their checksums.
+arm64/machine-type-attributes.patch, arm64/arm64ec-clang.patch
+  Modify Wine, LGPL-2.1-or-later. Written for this project.
+
+arm64/file-drop.patch
+  Modifies Wine, LGPL-2.1-or-later. Taken from patches 0101 and 0034 of
+  ableton-linux, LGPL-2.1; includes a fix from upstream Wine commit 8ca473d0.
+
+The built x86_64 package contains Wine 11.23 as packaged by Arch Linux, with
+win32u.so rebuilt from the Wine 11.23 source plus menu-bar-height.patch.
+
+The built ARM64 package contains GE-Proton 11-19 by GloriousEggroll and
+contributors, https://github.com/GloriousEggroll/proton-ge-custom, with
+win32u.so, winex11.so, kernelbase.dll, kernel32.dll and user32.dll rebuilt from
+its Wine source plus the patches above. GE-Proton is based on Valve's Proton
+and includes many projects under their own licenses; the package installs
+GE-Proton's license files in /usr/share/licenses/notable/proton.
+
+PKGBUILD lists the exact source archives and their checksums.
 
 Findings from ableton-linux issues used by the scripts
   #346 and #360  Ableton's installer window on Hyprland, /VERYSILENT
@@ -22,7 +37,8 @@ Findings from ableton-linux issues used by the scripts
   #364 and #345  passing the authorization link directly to Live
 
 Downloaded by notable-setup, not included here
-  Microsoft Visual C++ runtime and DXVK, through winetricks.
+  x86_64: Microsoft Visual C++ runtime and DXVK, through winetricks.
+  ARM64: Microsoft Visual C++ runtime, from Microsoft.
 
 Trademarks
 ----------

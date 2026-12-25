@@ -4,10 +4,12 @@ Runs your own copy of the Windows version of Ableton Live 12 on Omarchy (Arch Li
 
 The name is an anagram of Ableton. It has nothing to do with the note-taking app also called Notable.
 
-It is a package with three parts: Wine with one fix that Live needs, a setup command that installs
+It runs on x86_64 computers and on ARM64 ones such as Apple M1 Macs.
+
+It is a package with three parts: Wine with the fixes that Live needs, a setup command that installs
 Live from the zip you download from Ableton, and a launcher for the app menu.
 
-> **Early days.** This has been tested on one computer. Reports from other machines are very welcome.
+> **Early days.** This has been tested on two computers, one of each kind. Reports from other machines are very welcome.
 
 **You need a Live license and the Windows download from your account on ableton.com.** Nothing from
 Ableton is included here, and nothing here works around authorization.
@@ -22,7 +24,8 @@ cd notable
 
 Use the name of your own zip, or leave it out to use the newest one in `~/Downloads`. You need about
 20 GB free. Building the package takes a few minutes and asks for your password to install it;
-Ableton's installer then runs for about five minutes without showing a window.
+Ableton's installer then runs for up to five minutes without showing a window. On ARM64 the package
+is larger: it downloads about 1 GB and takes about 2 GB on disk.
 
 Open **Notable** from the app menu (searching for "ableton" finds it too), click **Authorize
 with ableton.com**, sign in, and allow your browser to open the link.
@@ -35,8 +38,15 @@ Tested with Live 12 Intro 12.4.17 on Omarchy, Hyprland, an RTX 3090 and a PreSon
 - A steady main window with a working menu bar
 - Sound output and input through a chosen audio interface
 
+On ARM64, tested with the same Live version on a MacBook Air (M1, 16K memory pages): installing,
+starting, online authorization, a steady main window, and playing one of Live's templates through a
+USB audio interface without dropouts. Longer sessions and recording have not been tested there yet.
+
 ## Known gaps
 
+- **ARM64 runs Live through x86 emulation**, so expect it to handle fewer tracks and effects than
+  the Mac version on the same computer. On the M1 MacBook Air, Live's 15-track demo song brings the
+  processor meter to 100% and can drop out; a 4-track template stays around 26%.
 - **Cannot be installed next to the Notable note-taking app** (`notable-bin`), which uses the same
   command name.
 - **Learn View and the Splice panel** can stay blank: the embedded browser's GPU process crashes.
@@ -47,7 +57,7 @@ Tested with Live 12 Intro 12.4.17 on Omarchy, Hyprland, an RTX 3090 and a PreSon
 
 Need Push, Max for Live or low-latency audio today? Look at
 [ableton-linux](https://github.com/shibco/ableton-linux), a larger project with a heavily patched
-Wine. This one stays small: Arch's own Wine plus a two-line fix.
+Wine. This one stays small: an existing Wine build plus a few small fixes.
 
 ## Settings
 
@@ -89,8 +99,16 @@ Live expects the menu bar to be 4 px taller than Wine draws it. Each layout pass
 window 4 px taller and starts another pass, without end
 ([Wine bug 57955](https://bugs.winehq.org/show_bug.cgi?id=57955)). The package takes Arch's Wine
 11.23, rebuilds one library with that height corrected, and installs the result in
-`/opt/notable`. Your system Wine is not changed. Measurements and the other fixes are in
-[docs/NOTES.md](docs/NOTES.md).
+`/opt/notable`. Your system Wine is not changed.
+
+On ARM64 the package takes [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) 11-19
+instead, which includes the x86 emulator. It gets the same menu bar fix, two Windows functions that
+Ableton's installer uses to ask whether x64 programs can run, and a fix for dropping files from other
+programs, which Wine often refused. Apple computers use 16K memory
+pages where x86 programs expect 4K, so there the launcher also needs Omarchy's `userpages` command
+(package `aurora-userpages`).
+
+Measurements and the other fixes are in [docs/NOTES.md](docs/NOTES.md).
 
 ## Contributing
 
