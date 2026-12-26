@@ -95,13 +95,13 @@ Measured on a MacBook Air (M1) with Live's demo song open:
 | Driver | Buffer | From key to sound | Playing the demo song (2.5 minutes) |
 |---|---|---|---|
 | DirectSound | 512 | 47 ms | Short clicks, sometimes a longer dropout |
-| ASIO | 1024 (default) | 24 ms | Clean |
+| ASIO | 1024 (default) | 24 ms | Usually clean, now and then a click or a dropout of up to 70 ms |
 | ASIO | 512 | 19 ms | 33 clicks of 12 ms |
 | ASIO | 256 | 13 ms | About 400 clicks of 6 ms |
 
-Smaller sets can use smaller buffers: Live's test tone alone was clean down to 256 samples, with single
-glitches at 128 and 64. If you hear clicks, use
-a larger buffer. Live has no control for this, so change it in a terminal, also while Live runs:
+Smaller sets can use smaller buffers: Live's test tone alone was clean down to 256 samples, with single glitches at
+128 and 64. If you hear clicks, use a larger buffer. Live has no control for this, so change it in a terminal, also
+while Live runs:
 
 ```bash
 notable-setup --buffer 512
