@@ -26,7 +26,7 @@ arm64/file-drop.patch
 The built x86_64 package contains Wine 11.23 as packaged by Arch Linux, with
 win32u.so rebuilt from the Wine 11.23 source plus menu-bar-height.patch.
 
-The built ARM64 package contains GE-Proton 11-19 by GloriousEggroll and
+The built ARM64 package contains GE-Proton 11-20 by GloriousEggroll and
 contributors, https://github.com/GloriousEggroll/proton-ge-custom, with
 win32u.so, winex11.so, kernelbase.dll, kernel32.dll, user32.dll and wininet.dll
 rebuilt from its Wine source plus the patches above, and libarm64ecfex.dll
