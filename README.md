@@ -96,7 +96,7 @@ Measured on a MacBook Air (M1) with Live's demo song open:
 |---|---|---|---|
 | DirectSound | 512 | 47 ms | Short clicks, sometimes a longer dropout |
 | ASIO | 1024 (default) | 24 ms | Usually clean, now and then a click or a dropout of up to 70 ms |
-| ASIO | 512 | 19 ms | 33 clicks of 12 ms |
+| ASIO | 512 | 19 ms | About 20 clicks of 12 ms |
 | ASIO | 256 | 13 ms | About 400 clicks of 6 ms |
 
 Smaller sets can use smaller buffers: Live's test tone alone was clean down to 256 samples, with single glitches at
@@ -127,6 +127,9 @@ NOTABLE_PREFIX="$HOME/.local/share/notable"
 
 # ARM64 only: "no" lets Live use the slow processor cores too, which made it stutter in our tests
 NOTABLE_FAST_CORES=yes
+
+# ARM64 only: "no" leaves Live's sound threads at normal priority, which gave more clicks in our tests
+NOTABLE_SOUND_PRIORITY=yes
 ```
 
 ## If something goes wrong
