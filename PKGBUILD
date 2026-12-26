@@ -7,7 +7,7 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=11
+pkgrel=12
 _archrel=1
 _ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
