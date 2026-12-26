@@ -90,8 +90,27 @@ four. The same demo song from the start, meter read at 23 points in 52 seconds, 
 | The 4 fast ones | 69% and 69% | 90% and 88% |
 
 **Dropouts.** Over the whole demo song (153 s) on the fast cores with a 512-sample output buffer, two passes
-had 3 cuts each, 110 to 530 ms long and never at the same place. Raising Live's sound threads to nice
--11 through RealtimeKit left 3 and 2, so priority is not the cause.
+had 3 cuts each, 110 to 530 ms long. Raising Live's sound threads to nice -11 through RealtimeKit left
+3 and 2, so priority is not the cause.
+
+The cause is in FEX, the emulator. It keeps all translated code in one buffer of 16 to 128 MB, and throws
+every translation away whenever that buffer grows or fills up. Sound stops until the code it needs has
+been translated again. The buffer fills because the JavaScript engine in Max for Live (`mozjs185-1.0.dll`)
+keeps rewriting its own code: about 47,000 write faults and 182,000 new translations in one play.
+`arm64/fex-code-buffer.patch` starts with a 512 MB buffer, and stops write-protecting pages that are
+rewritten often: their code checks itself as it runs, and only a changed block is translated again. That
+leaves about 800 faults. The patch also fixes a freeze in FEX when such a check finds changed code.
+
+The builds took turns, with a fresh start of Live for each play of the demo song (149 s, 512 samples):
+
+| FEX | Plays | Dropouts per play |
+|---|---|---|
+| GE-Proton's | 7 | 3 or 4, near 37, 90 and 117 s each time |
+| 512 MB buffer only | 7 | 0 to 4, usually one when the buffer is full at 129 s |
+| Whole patch | 7 | none in six plays, 2 in one (70 and 140 ms) |
+
+In that one play all of Live's sound threads were waiting for a processor core much longer than usual, so
+something else on the computer was probably busy. That can still interrupt a set this heavy.
 
 **Smaller buffers.** Live's own test tone, 11 seconds per size, on a silent virtual output:
 
