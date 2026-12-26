@@ -7,15 +7,15 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=6
+pkgrel=7
 _archrel=1
-_ge=GE-Proton11-19
+_ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
-_gewine=7f082c6bc0fefc57c20b6081f65046a22ee8441e
+_gewine=1d4d61c60193012ae453001e4fe90708e13cbd49
 _gestaging=6cc805ea57132eeaf44764e9213823c9b8d0d300
 _llvm=20261215
 # The FEX commit that GE-Proton release uses, and the libraries that commit is built with.
-_fex=8d41b19f6c16bd2737722db1fc3230b1c2cc902f
+_fex=1a5f14aa06f4afc078faaf7ac24455f6da3680b3
 _fexlibs=('fmtlib/fmt/c07e2aa4b130b4fd359a1c6455a5201b17af01fa'
           'ericniebler/range-v3/ca1388fb9da8e69314dda222dc7b139ca84e092f'
           'FEX-Emu/rpmalloc/ed227446afce6ff505b312bae1e10a3daaeeea39'
@@ -65,12 +65,12 @@ sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
                    'b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f')
-sha256sums_aarch64=('edc336d5538bec08a13a60a308ddf6b4062c0a39e5b5c01da627f44c08bf5a71'
-                    'e6d1cf0b8ddbe7f113cc23366711746a4f0c60f485c070a990a530cfbc02f63d'
-                    '228232c4d7dc8a889745842668c619b764166fc18c534a8b55cc89b315ce16b9'
+sha256sums_aarch64=('bc8b7ad6aba1995cd80f232e90b192dba5a56321fa753f6cedcaa60e56da9cb5'
+                    'ed13297465cd0e4308d89fff146d08a78812859b2b2326c8996d768f23bbd1a2'
+                    '7a3a6f288405e3fe4f915c6ea918614dbf72270e2c44a6eec420804a57bc1ed9'
                     '46fccc6412d5a0ac5e02047a545bba21c3db45abfa1c161119a1de2f7b8cb360'
                     '8285046ceb5fb848bcdb8db2bdaef075725453b128ab339f8d4498140dd62eb5'
-                    '4d96a4f1b434063ed4f108bdea2f58699117ad7c794b2988fe15f6a29a8f32be'
+                    '118341dbbcd03ac75a58da5e974422a5ad6c64316ff07e04125069444374cb53'
                     'e0099a9035521b29523915fae2e5f1b38229df896191e4a046f7b0d55a45c7d2'
                     '57a6fca5d60a85b84e8efecc62f0ca064e6b1f89b97b513284fe7f5bd43d49eb'
                     'f14761cc0c8976aed669475087021661f269699ef8297885b665eed4b764b087'

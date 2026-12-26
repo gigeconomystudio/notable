@@ -4,7 +4,7 @@ Live's installer (Inno Setup 6.4) asks GetMachineTypeAttributes whether x64 prog
 it, setup sees only x86 and ARM64 and stops with "This program does not support the version of Windows
 your computer is running".
 
-Against the Wine tree of GE-Proton11-19, after GE's own patches.
+Against the Wine tree of GE-Proton11-20, after GE's own patches.
 
 diff --git i/dlls/kernel32/kernel32.spec w/dlls/kernel32/kernel32.spec
 index 993130d..825bb0c 100644
