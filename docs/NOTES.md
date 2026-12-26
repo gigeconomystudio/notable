@@ -43,7 +43,7 @@ ending with a clean exit. Before the fix it failed within minutes.
 
 - On x86_64, WebView2's GPU process exits repeatedly, then its browser process stops. `--disable-gpu` did
   not help. ARM64 does not have this problem, see [Learn View](#arm64) there.
-- ASIO. WineASIO has not been tried. With DirectSound at its default buffer, Live reported 279 ms of
+- ASIO on x86_64. [PipeASIO](#arm64) is only built and tested on ARM64. With DirectSound at its default buffer, Live reported 279 ms of
   overall latency (8192 samples in, 186 ms of that).
 
 ## ARM64
@@ -73,6 +73,24 @@ version puts Wine's copies back, so the launcher compares versions and repairs t
 
 **Sound.** Live opens DirectSound at 44.1 kHz and reports the same 279 ms as on x86_64. A 12-second recording
 of the "Quick Start Beat" template had no gaps.
+
+**ASIO** (2026-12-26, package 11.23-13). [PipeASIO](https://github.com/M0n7y5/pipeasio) 1.10.1, built with the tools of
+the same Wine as an ARM64X library: Live runs as an x64 program and only loads that form. The launcher registers it
+in the Wine folder when the package has a new version. Results at 44.1 kHz with a silent virtual output:
+
+- Overall latency shown by Live: 46.4 ms at 1024 samples, 23.2 ms at 512, 2.9 ms at 64. DirectSound: 279 ms at its default.
+- Live's test tone in an empty set, 10 seconds each: no glitches at 1024, 512 and 256, 1 at 128, 2 at 64.
+  DirectSound had 119 at 256.
+- Demo song, 149 seconds, gaps in the recorded sound: none at 1024 (2 plays), 33 of 12 ms at 512, 398 of 6 ms at 256. A gap is
+  one buffer that Live finished too late. DirectSound at 512, last play of a 48-minute session: 25 of up to 5 ms and
+  one of 475 ms.
+- `asio-recovery.patch` fixes a missed wake-up in PipeASIO. Without it, one late buffer could silence Live for up to
+  2 seconds: 14 long dropouts in the first 62 seconds of the song at 512 samples, none with the patch.
+- From a simulated MIDI key to sound, 8 notes each, demo song open but stopped, median: DirectSound (512) 47 ms, ASIO
+  1024 24 ms, 512 19 ms, 256 13 ms, 128 12 ms.
+- Recording at 512 and 1024 samples: 27 and 25 seconds of a 440 Hz tone, 24 bit, exact level, no irregular places.
+- Live follows a new buffer size in about a second.
+- With 8 inputs and outputs in the driver's settings, Live offers all of them. No audio interface was used for this.
 
 **Processor load** on all cores, measured on 2026-12-25 with package 11.23-3 and a silent virtual output, at 44.1 kHz and
 the default buffer:
