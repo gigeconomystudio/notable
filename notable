@@ -40,8 +40,18 @@ if [ -n "${NOTABLE_AUDIO_DEVICE:-}" ]; then
   match() { pactl list short "$1" 2>/dev/null | cut -f2 | grep -iF -- "$NOTABLE_AUDIO_DEVICE" | grep "^$2" | head -n1; }
   sink="$(match sinks alsa_output)"
   source="$(match sources alsa_input)"
-  [ -n "$sink" ] && export PULSE_SINK="$sink"
-  [ -n "$source" ] && export PULSE_SOURCE="$source"
+  [ -n "$sink" ] && export PULSE_SINK="$sink" PIPEASIO_OUTPUT_DEVICE="$sink"
+  [ -n "$source" ] && export PULSE_SOURCE="$source" PIPEASIO_INPUT_DEVICE="$source"
+fi
+
+# PipeASIO, the low-latency sound driver. Register it on the first start and after an update.
+asio="$WINE_ROOT/proton/files/lib/wine/aarch64-windows/pipeasio64.dll"
+if [ -n "$arm64" ] && [ -f "$asio" ] && ! cmp -s "$asio" "$WINEPREFIX/drive_c/windows/system32/pipeasio64.dll"; then
+  install -m644 "$asio" "$WINEPREFIX/drive_c/windows/system32/pipeasio64.dll"
+  "$wine" regsvr32.exe /s pipeasio64.dll >&2 || {
+    rm -f -- "$WINEPREFIX/drive_c/windows/system32/pipeasio64.dll"  # try again next time
+    echo "notable: could not register the ASIO driver" >&2
+  }
 fi
 
 # Wine keeps copies of large libraries here so that programs can share them (arm64/shared-libraries.patch).

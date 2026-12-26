@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Build PipeASIO, the low-latency sound driver, with the tools and libraries of the Wine that build-libs made.
+# Usage: build-asio PIPEASIO_SOURCE GE_SOURCE LLVM_MINGW OUT
+#   OUT gets the finished files, laid out like GE-Proton's files/lib/wine.
+set -euo pipefail
+[ $# -eq 4 ] || { sed -n '2,4s/^# //p' "$0"; exit 2; }
+here="$(dirname "$(realpath "$0")")"
+src="$(realpath "$1")" ge="$(realpath "$2")" llvm="$(realpath "$3")"
+mkdir -p "$4"; out="$(realpath "$4")"
+wine="$ge/wine" build="$ge/notable-build" sdk="$ge/notable-sdk"
+jobs="${JOBS:-$(nproc)}"
+export PATH="$llvm/bin:$PATH"
+die() { echo "build-asio: $*" >&2; exit 1; }
+
+# makepkg unpacks the source again for every build, so look at the source itself.
+if ! grep -q 'notable-setup' "$src/src/asio.c"; then
+  for p in "$here/asio-settings.patch" "$here/asio-recovery.patch"; do
+    patch -d "$src" -Np1 -F0 --no-backup-if-mismatch -i "$p" || die "$(basename "$p") did not apply"
+  done
+fi
+
+# PipeASIO expects an installed Wine. Lay out the few parts it needs like one.
+libs=()
+for n in advapi32 kernel32 kernelbase ntdll ole32 ucrtbase user32 winecrt0; do libs+=("dlls/$n/aarch64-windows/lib$n.a"); done
+for n in compiler-rt uuid; do libs+=("libs/$n/aarch64-windows/lib$n.a"); done
+make -C "$build" -j"$jobs" "${libs[@]}" >"$build/make-asio.log" 2>&1 ||
+  { tail -n 20 "$build/make-asio.log" >&2; die "Wine's import libraries failed"; }
+rm -rf -- "${ge:?}/notable-sdk"
+win="$sdk/include/wine/windows"
+mkdir -p "$sdk/bin" "$win" "$sdk/lib/wine/aarch64-windows"
+cp "$build/tools/winegcc/winegcc" "$build/tools/winebuild/winebuild" "$sdk/bin/"
+cp "${libs[@]/#/$build/}" "$sdk/lib/wine/aarch64-windows/"
+cp -r "$wine/include/wine/." "$sdk/include/wine/"
+cp -r "$wine/include/msvcrt" "$sdk/include/wine/"
+cp -r "$wine/include/ddk" "$wine/include"/*.h "$wine/include"/*.rh "$win/"
+cp "$build/include"/*.h "$win/"
+rm -f "$win/config.h"
+
+echo "Building PipeASIO"
+bin="$src/notable-build"
+rm -rf -- "${src:?}/notable-build"
+{
+  cmake -S "$src" -B "$bin" -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc \
+    -DBUILD_SETTINGS_PANEL=OFF -DBUILD_MANAGER=OFF -DBUILD_TESTS=OFF -DPIPEASIO_GIT_COMMIT="${PIPEASIO_GIT_COMMIT:-}" \
+    -DWINEBUILD="$sdk/bin/winebuild" -DWINEGCC="$sdk/bin/winegcc" -DWINE_LIB_ROOT="$sdk/lib/wine" \
+    -DPIPEASIO_CLANG="$llvm/bin/clang" &&
+    grep -q 'PIPEASIO_CLANG' "$bin/CMakeCache.txt" &&
+    cmake --build "$bin" -j"$jobs" --target pipeasio64_aarch64 pipeasio64_unix
+} >"$src/notable-build.log" 2>&1 || { tail -n 20 "$src/notable-build.log" >&2; die "the build failed"; }
+grep -q 'ARM64 front end: ARM64X' "$src/notable-build.log" || die "Live needs the ARM64X form of the driver"
+
+mkdir -p "$out"/{aarch64-windows,aarch64-unix}
+cp "$bin/aarch64-windows/pipeasio64.dll" "$out/aarch64-windows/"
+strip --strip-unneeded -o "$out/aarch64-unix/pipeasio64.so" "$bin/aarch64-unix/pipeasio64.so"

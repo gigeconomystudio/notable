@@ -4,6 +4,7 @@
 #        notable-setup --repair      (only re-check the C++ runtime)
 #        notable-setup --learn-view  (ARM64: add the browser that Learn View needs, about 1.2 GB)
 #        notable-setup --plug-in INSTALLER.exe [options]   (run a plug-in's Windows installer)
+#        notable-setup --buffer SAMPLES   (ARM64: buffer size of the ASIO driver, 32 to 8192)
 set -euo pipefail
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/notable/config"
@@ -104,6 +105,21 @@ if [ "${1:-}" = "--repair" ]; then
   echo "    done"
   exit 0
 fi
+if [ "${1:-}" = "--buffer" ]; then
+  [ -n "$arm64" ] || die "the ASIO driver is only included on ARM64"
+  case "${2:-}" in 32|64|128|256|512|1024|2048|4096|8192) ;; *) die "usage: notable-setup --buffer 32|64|128|256|512|1024|2048|4096|8192" ;; esac
+  # The driver reads this file about once a second, so a running Live follows.
+  ini="${XDG_CONFIG_HOME:-$HOME/.config}/pipeasio/config.ini"
+  mkdir -p "$(dirname "$ini")"
+  [ -s "$ini" ] || echo "[pipeasio]" >"$ini"
+  if grep -q '^ *buffer_size *=' "$ini"; then
+    sed -i "s/^ *buffer_size *=.*/buffer_size = $2/" "$ini"
+  else
+    sed -i "/^ *\\[pipeasio\\]/a buffer_size = $2" "$ini"
+  fi
+  echo "The ASIO driver now uses $2 samples."
+  exit 0
+fi
 if [ "${1:-}" = "--learn-view" ]; then
   [ -n "$arm64" ] || die "this was only tested on ARM64"
   exe="$(live_exe)"
@@ -138,7 +154,7 @@ if [ "${1:-}" = "--plug-in" ]; then
   echo "    done. In Live, turn on Settings > Plug-Ins > Use VST3 Plug-In System Folders."
   exit 0
 fi
-case "${1:-}" in -h|--help) sed -n '2,6s/^# //p' "$0"; exit 0 ;; esac
+case "${1:-}" in -h|--help) sed -n '2,7s/^# //p' "$0"; exit 0 ;; esac
 
 zip="${1:-}"
 if [ -z "$zip" ]; then

@@ -19,6 +19,10 @@ arm64/wininet-async-read.patch
 arm64/fex-code-buffer.patch
   Modifies FEX, https://github.com/FEX-Emu/FEX, MIT. Written for this project.
 
+arm64/asio-settings.patch, arm64/asio-recovery.patch
+  Modify PipeASIO, https://github.com/M0n7y5/pipeasio, GPL-3.0-or-later, and
+  have the same license. Written for this project.
+
 arm64/file-drop.patch
   Modifies Wine, LGPL-2.1-or-later. Taken from patches 0101 and 0034 of
   ableton-linux, LGPL-2.1; includes a fix from upstream Wine commit 8ca473d0.
@@ -31,7 +35,11 @@ contributors, https://github.com/GloriousEggroll/proton-ge-custom, with
 win32u.so, winex11.so, kernelbase.dll, kernel32.dll, user32.dll and wininet.dll
 rebuilt from its Wine source plus the patches above, and libarm64ecfex.dll
 rebuilt from its FEX source plus fex-code-buffer.patch. FEX's license is installed
-in /usr/share/licenses/notable/fex. GE-Proton is based on Valve's Proton
+in /usr/share/licenses/notable/fex. It also contains the
+sound driver PipeASIO by M0n7y5 and contributors (pipeasio64.dll and
+pipeasio64.so), GPL-3.0-or-later, built from its source plus
+the two patches above. Its license is installed in
+/usr/share/licenses/notable/pipeasio. GE-Proton is based on Valve's Proton
 and includes many projects under their own licenses; the package installs
 GE-Proton's license files in /usr/share/licenses/notable/proton.
 

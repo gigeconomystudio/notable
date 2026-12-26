@@ -7,7 +7,7 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=12
+pkgrel=13
 _archrel=1
 _ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
@@ -22,17 +22,20 @@ _fexlibs=('fmtlib/fmt/c07e2aa4b130b4fd359a1c6455a5201b17af01fa'
           'martinus/unordered_dense/3234af2c03549bc85656bfd3a86993bf1cd8aef1'
           'Cyan4973/xxHash/e626a72bc2321cd320e953a0ccf1584cad60f363'
           'Sonicadvance1/cpp-optparse/9f94388a339fcbb0bc95c17768eb786c85988f6e')
+# PipeASIO, the low-latency sound driver (ARM64 only, x86_64 has not been tested).
+_pipeasio=c88d61a888658bc8ef2f92969917115bcfa773bb
 pkgdesc="Runs your own copy of the Windows version of Ableton Live: patched Wine, launcher, setup"
 arch=('x86_64' 'aarch64')
 url="https://github.com/gigeconomystudio/notable"
 license=('LGPL-2.1-or-later')
+[ "$CARCH" != aarch64 ] || license+=('GPL-3.0-or-later')  # PipeASIO
 depends=('alsa-lib' 'cabextract' 'desktop-file-utils' 'fontconfig' 'freetype2' 'gettext' 'glib2'
          'glibc' 'gnutls' 'gst-plugins-base' 'gst-plugins-good' 'hicolor-icon-theme' 'libgcc'
          'libpcap' 'libpulse' 'libunwind' 'libx11' 'libxcomposite' 'libxcursor' 'libxext' 'libxi'
          'libxinerama' 'libxkbcommon' 'libxrandr' 'systemd-libs' 'unzip'
          'vulkan-icd-loader' 'wayland' 'xdg-utils')
 depends_x86_64=('ntsync-autoload' 'winetricks')
-depends_aarch64=('curl' 'libxdamage' 'python')
+depends_aarch64=('curl' 'libpipewire' 'libxdamage' 'python')
 makedepends=('bison' 'flex')
 makedepends_aarch64=('autoconf' 'cmake' 'perl' 'python')
 optdepends=('imagemagick: app icon from your Live installation'
@@ -59,9 +62,10 @@ for _l in "${_fexlibs[@]}"; do
   _n=${_l#*/} _n=${_n%/*}
   source_aarch64+=("fex-${_n,,}-${_l##*/}.tar.gz::$_github/${_l%/*}/archive/${_l##*/}.tar.gz")
 done
+source_aarch64+=("pipeasio-$_pipeasio.tar.gz::$_github/M0n7y5/pipeasio/archive/$_pipeasio.tar.gz")
 sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
-            '517e520250dc92366b79451261072a3bdf98cc4c5f3326da36c04ff8aea10346'
-            'b49fd272be830af35e91f64f740560dbe2f6adcccdd053b04ef8f63472f34d5a'
+            'd632fd750620e93d78ee56bc24781ec319a45f319994ad22cb07210e4833887b'
+            '516798d1d33a2618634787f26ec9c0233d093ef257fa2bc29c892db1ea27628d'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
                    'b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f')
@@ -76,7 +80,8 @@ sha256sums_aarch64=('bc8b7ad6aba1995cd80f232e90b192dba5a56321fa753f6cedcaa60e56d
                     'f14761cc0c8976aed669475087021661f269699ef8297885b665eed4b764b087'
                     'aa68d77ef88475db710bf647017f5ccb13ceec6f55f3defa37e995b043eb990b'
                     '34e71c085636fbc1726482996d92719d0a16e6a6097970ecf2990a27b3821162'
-                    '68e6b500890270517d226abbc3610135de1600ddde29f44c9b68cca5e2a17f60')
+                    '68e6b500890270517d226abbc3610135de1600ddde29f44c9b68cca5e2a17f60'
+                    '8b6dbaa9837f31877ee0e919398ffe57d591fc282da27d2c7805bdfb7cb27660')
 prepare() {
   [ "$CARCH" = x86_64 ] || return 0  # arm64/build-libs applies its own patches
   patch -d "wine-$pkgver" -Np1 -i "$srcdir/menu-bar-height.patch"
@@ -86,6 +91,8 @@ build() {
   if [ "$CARCH" = aarch64 ]; then
     "$startdir/arm64/build-libs" "proton-ge-custom-$_ge" "wine-$_gewine" "wine-staging-$_gestaging" \
       "llvm-mingw-$_llvm-ucrt-ubuntu-22.04-aarch64" "$_ge-aarch64" arm64-libs
+    PIPEASIO_GIT_COMMIT=$_pipeasio "$startdir/arm64/build-asio" "pipeasio-$_pipeasio" "proton-ge-custom-$_ge" \
+      "llvm-mingw-$_llvm-ucrt-ubuntu-22.04-aarch64" arm64-libs
     "$startdir/arm64/build-fex" "$srcdir" "llvm-mingw-$_llvm-ucrt-ubuntu-22.04-aarch64" "$_ge-aarch64" arm64-libs
     return
   fi
@@ -131,6 +138,7 @@ _package_aarch64() {
   install -Dm644 "$wine/COPYING.LIB" "$wine/LICENSE" "$wine/AUTHORS" -t "$pkgdir/usr/share/licenses/$pkgname"
   install -Dm644 "$_ge-aarch64"/LICENSE* "$_ge-aarch64"/PATENTS* -t "$pkgdir/usr/share/licenses/$pkgname/proton"
   install -Dm644 "FEX-$_fex/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname/fex"
+  install -Dm644 "pipeasio-$_pipeasio/COPYING" -t "$pkgdir/usr/share/licenses/$pkgname/pipeasio"
 }
 
 package() {

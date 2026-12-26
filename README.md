@@ -72,9 +72,8 @@ protection may refuse to run. An empty white window can stay behind the installe
   browser (about 1.2 GB on disk). Each of the panels Learn View and Splice then needs memory while it is open;
   with 8 GB, keep them closed. On x86_64 the panel can stay blank, because that browser's GPU process crashes.
   The Splice panel uses the same browser. It opens on ARM64; signing in has not been tested.
-- **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
-  buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring. Smaller
-  buffers in Live's audio settings help: see [the measurements](docs/NOTES.md#arm64).
+- **No ASIO driver on x86_64 yet.** Live uses DirectSound there, and reported 279 ms of latency at the default
+  buffer size. Smaller buffers in Live's audio settings help. ARM64 has [an ASIO driver](#low-latency-sound-arm64).
 - **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
   with one command.
 - **Sway on x86_64:** Live's drop-down lists, such as "MIDI To", may ignore the mouse there. On ARM64 this is
@@ -82,9 +81,37 @@ protection may refuse to run. An empty white window can stay behind the installe
 - **Not tested yet:** control surfaces, most plug-ins, Max for Live, Push, other Live editions, AMD and
   Intel graphics, other desktops.
 
-Need Push, Max for Live or low-latency audio today? Look at
+Need Push, Max for Live or low-latency audio on x86_64 today? Look at
 [ableton-linux](https://github.com/shibco/ableton-linux), a larger project with a heavily patched
 Wine. This one stays small: an existing Wine build plus a few small fixes.
+
+## Low-latency sound (ARM64)
+
+The package includes [PipeASIO](https://github.com/M0n7y5/pipeasio), an ASIO driver that connects Live directly
+to PipeWire. To use it, choose Settings > Audio > Driver Type > ASIO, then Audio Device > PipeASIO Driver.
+
+Measured on a MacBook Air (M1) with Live's demo song open:
+
+| Driver | Buffer | From key to sound | Playing the demo song (2.5 minutes) |
+|---|---|---|---|
+| DirectSound | 512 | 47 ms | Short clicks, sometimes a longer dropout |
+| ASIO | 1024 (default) | 24 ms | Clean |
+| ASIO | 512 | 19 ms | 33 clicks of 12 ms |
+| ASIO | 256 | 13 ms | About 400 clicks of 6 ms |
+
+Smaller sets can use smaller buffers: Live's test tone alone was clean down to 256 samples, with single
+glitches at 128 and 64. If you hear clicks, use
+a larger buffer. Live has no control for this, so change it in a terminal, also while Live runs:
+
+```bash
+notable-setup --buffer 512
+```
+
+Live follows after about a second.
+
+The driver uses your default PipeWire output and input, or the device in `NOTABLE_AUDIO_DEVICE` below, with two
+channels each way. For more, add `inputs = 8` or `outputs = 8` to `~/.config/pipeasio/config.ini`, restart Live,
+and turn them on with Input Config and Output Config.
 
 ## Settings
 
