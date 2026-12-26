@@ -96,7 +96,7 @@ Measured on a MacBook Air (M1) with Live's demo song open:
 |---|---|---|---|
 | DirectSound | 512 | 47 ms | Short clicks, sometimes a longer dropout |
 | ASIO | 1024 (default) | 24 ms | Usually clean, now and then a click or a dropout of up to 70 ms |
-| ASIO | 512 | 19 ms | About 20 clicks of 12 ms |
+| ASIO | 512 | 19 ms | About 20 clicks of 12 ms, more in the first play after a start |
 | ASIO | 256 | 13 ms | About 400 clicks of 6 ms |
 
 Smaller sets can use smaller buffers: Live's test tone alone was clean down to 256 samples, with single glitches at
