@@ -118,6 +118,11 @@ Dropping a file from an X11 test program on a Windows test program, on a separat
 
 The x86_64 package does not have this fix.
 
+**Web downloads could corrupt memory.** When a program closes a background download while a read is still
+running, this Wine writes the result into memory the program may have freed already, which can crash it at
+random later. `arm64/wininet-async-read.patch` drops the result instead. No crash of Live was traced to
+this; Live loads the fixed library, starts and plays with it.
+
 **Building.** GE's ARM64 libraries are ARM64X hybrids as well, so `arm64/build-libs` needs llvm-mingw.
 It applies GE's own Wine patches first, because the libraries have to match GE's wineserver, and
 then checks that the exports differ from GE's only by the two new functions. GE uses a patched LLVM; the
