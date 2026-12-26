@@ -1,0 +1,36 @@
+PipeASIO: explain notable's own command in the settings button, because its settings panel is not included.
+
+--- a/src/asio.c
++++ b/src/asio.c
+@@ -2465,24 +2465,16 @@
+ 
+     TRACE("iface: %p\n", iface);
+ 
+-    /* The settings panel (pipeasio-settings) is a native Linux/Qt app and
+-     * cannot run inside the Wine/Proton container the host loads us into:
+-     * the container has no Qt libraries and no clean route back to the host.
+-     * Rather than fork/exec it and silently fail, tell the user to launch it
+-     * from a host terminal, and point at the exact INI it edits. */
++    /* notable does not include PipeASIO's settings panel. */
+     if (!pipeasio_config_path(cfg_path, sizeof cfg_path))
+-        lstrcpynA(cfg_path, "$XDG_CONFIG_HOME/pipeasio/config.ini", sizeof cfg_path);
++        lstrcpynA(cfg_path, "~/.config/pipeasio/config.ini", sizeof cfg_path);
+ 
+     snprintf(message, sizeof message,
+-             "Please launch the PipeASIO settings panel from a terminal on your "
+-             "Linux host:\n\n"
+-             "    pipeasio-settings\n\n"
+-             "It is a native Linux app, so it cannot run inside this Wine/Proton "
+-             "container.\n\n"
+-             "Settings are saved to:\n    %s\n\n"
+-             "Changes are applied automatically about a second after you save, "
+-             "while PipeASIO is active. If they don't appear, reselect PipeASIO "
+-             "or restart this application.",
++             "To change the buffer size, type this in a terminal:\n\n"
++             "    notable-setup --buffer 256\n\n"
++             "Smaller buffers give less delay, but the sound breaks up if they are "
++             "too small for the set. The change is heard about a second later.\n\n"
++             "All settings are in:\n    %s",
+              cfg_path);
+ 
+     MessageBoxA(NULL, message, "PipeASIO Settings", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
