@@ -85,6 +85,11 @@ in the Wine folder when the package has a new version. Results at 44.1 kHz with 
   one 48-minute session: 10 without a gap, 5 with one or two of 23 ms, 4 with a dropout of 46 to 70 ms. A gap is
   one buffer that Live finished too late. DirectSound at 512, last play of a 48-minute session: 25 of up to 5 ms and
   one of 475 ms.
+- Priority of Live's sound threads, same song (package 11.23-14 raises it). Live asks Windows for a high priority,
+  but Wine may not grant it under the usual Linux limits. `arm64/sound-priority` asks RealtimeKit instead, while
+  Live runs. Gaps per play at 512: 32 and 33 with normal priority, 19 to 22 with nice -11, 49 and 50 with real-time
+  priority. At 1024, 8 plays each: 7 gaps in total with normal priority, 3 with nice -11, too few to be sure.
+  Moving Live's other threads to the slow cores gave 815 gaps in one play. The computer was in performance mode.
 - `asio-recovery.patch` fixes a missed wake-up in PipeASIO. Without it, one late buffer could silence Live for up to
   2 seconds: 14 long dropouts in the first 62 seconds of the song at 512 samples, none with the patch.
 - From a simulated MIDI key to sound, 8 notes each, demo song open but stopped, median: DirectSound (512) 47 ms, ASIO
