@@ -7,7 +7,7 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=13
+pkgrel=14
 _archrel=1
 _ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
@@ -64,7 +64,7 @@ for _l in "${_fexlibs[@]}"; do
 done
 source_aarch64+=("pipeasio-$_pipeasio.tar.gz::$_github/M0n7y5/pipeasio/archive/$_pipeasio.tar.gz")
 sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
-            'd632fd750620e93d78ee56bc24781ec319a45f319994ad22cb07210e4833887b'
+            '9e2bd910d649fb25dbbc831c10ec701f9e6a8353e084cf945b8a9613727ee2b0'
             '516798d1d33a2618634787f26ec9c0233d093ef257fa2bc29c892db1ea27628d'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
@@ -133,6 +133,7 @@ _package_aarch64() {
   cp -f arm64-libs/i386-windows/* "$root/proton/files/lib/wine/i386-windows/"
   cp -f arm64-libs/aarch64-unix/* "$root/proton/files/lib/wine/aarch64-unix/"
   install -m755 "$startdir/arm64/wine" "$root/bin/wine"
+  install -m755 "$startdir/arm64/sound-priority" "$root/bin/sound-priority"
   ln -s wine "$root/bin/wineserver"
   install -Dm644 "$startdir"/arm64/*.patch -t "$pkgdir/usr/share/doc/$pkgname"
   install -Dm644 "$wine/COPYING.LIB" "$wine/LICENSE" "$wine/AUTHORS" -t "$pkgdir/usr/share/licenses/$pkgname"
