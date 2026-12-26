@@ -91,6 +91,9 @@ in the Wine folder when the package has a new version. Results at 44.1 kHz with 
   priority. The first play after a start has more,
   34 in the finished package. At 1024: 7 gaps in 8 plays with normal priority, 6 in 10 with nice -11, too few to be sure.
   Moving Live's other threads to the slow cores gave 815 gaps in one play. The computer was in performance mode.
+- When Proton updates an existing Wine folder it copies `pipeasio64.dll` into system32 but does not register it. Up to
+  11.23-14 the launcher only compared the file, so ASIO was missing in Live after an update from a version without it.
+  It now checks the registry too.
 - `asio-recovery.patch` fixes a missed wake-up in PipeASIO. Without it, one late buffer could silence Live for up to
   2 seconds: 14 long dropouts in the first 62 seconds of the song at 512 samples, none with the patch.
 - From a simulated MIDI key to sound, 8 notes each, demo song open but stopped, median: DirectSound (512) 47 ms, ASIO
