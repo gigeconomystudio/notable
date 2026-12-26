@@ -47,7 +47,18 @@ Tested with Live 12 Intro 12.4.17 on Omarchy, Hyprland, an RTX 3090 and a PreSon
 
 On ARM64, tested with the same Live version on a MacBook Air (M1, 16K memory pages): installing,
 starting, online authorization, a steady main window, and playing one of Live's templates through a
-USB audio interface without dropouts. Longer sessions and recording have not been tested there yet.
+USB audio interface without dropouts. With simulated devices these work there too:
+
+- Playing and recording a MIDI keyboard, sending MIDI to another device, and mapping a knob to a control
+- Recording audio
+- A third-party plug-in (the synthesizer Surge XT, VST3): its installer, window, presets and sound
+
+## Plug-ins
+
+Run a plug-in's Windows installer with `notable-setup --plug-in INSTALLER.exe`. Then turn on **Settings >
+Plug-Ins > Use VST3 Plug-In System Folders** in Live. Only Surge XT has been tested so far, on ARM64.
+Plug-ins with their own copy protection may refuse to run. An empty white window can stay behind the
+installer until it finishes.
 
 ## Known gaps
 
@@ -59,14 +70,16 @@ USB audio interface without dropouts. Longer sessions and recording have not bee
   command name.
 - **Learn View** needs one more command on ARM64: `notable-setup --learn-view` adds Microsoft's WebView2
   browser (about 1.2 GB). On x86_64 the panel can stay blank, because that browser's GPU process crashes.
-  The Splice panel uses the same browser and has not been tested.
+  The Splice panel uses the same browser. It opens on ARM64; signing in has not been tested.
 - **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
   buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring. Smaller
   buffers in Live's audio settings help: see [the measurements](docs/NOTES.md#arm64).
 - **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
   with one command.
-- **Not tested yet:** playing MIDI keyboards, third-party plug-ins, Max for Live, Push, other Live editions,
-  AMD and Intel graphics, other desktops.
+- **Lists do not work on Sway:** Live's drop-down lists, such as "MIDI To", ignore the mouse there. On
+  Omarchy they work.
+- **Not tested yet:** control surfaces, most plug-ins, Max for Live, Push, other Live editions, AMD and
+  Intel graphics, other desktops.
 
 Need Push, Max for Live or low-latency audio today? Look at
 [ableton-linux](https://github.com/shibco/ableton-linux), a larger project with a heavily patched

@@ -7,7 +7,7 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=9
+pkgrel=10
 _archrel=1
 _ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
@@ -61,7 +61,7 @@ for _l in "${_fexlibs[@]}"; do
 done
 sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
             'b5209b31a3fa2fb9a31d1d1ec54c39df5d5f66bfe13978044f35e40acd328497'
-            '70b60bb88dcd128110a8d39094547eef5a36551c45c01d914f5e27c15b231328'
+            'b49fd272be830af35e91f64f740560dbe2f6adcccdd053b04ef8f63472f34d5a'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
                    'b3eeee8837383b3eefb65e5b95851a2568d1dc54702cb100207dd0082b1a227f')

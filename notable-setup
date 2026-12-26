@@ -3,6 +3,7 @@
 # Usage: notable-setup [ableton_live_....zip]
 #        notable-setup --repair      (only re-check the C++ runtime)
 #        notable-setup --learn-view  (ARM64: add the browser that Learn View needs, about 1.2 GB)
+#        notable-setup --plug-in INSTALLER.exe [options]   (run a plug-in's Windows installer)
 set -euo pipefail
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/notable/config"
@@ -122,7 +123,22 @@ if [ "${1:-}" = "--learn-view" ]; then
   echo "    done. In Live, choose Help > Learn View."
   exit 0
 fi
-case "${1:-}" in -h|--help) sed -n '2,5s/^# //p' "$0"; exit 0 ;; esac
+if [ "${1:-}" = "--plug-in" ]; then
+  installer="${2:-}"
+  [ -f "$installer" ] || die "usage: notable-setup --plug-in INSTALLER.exe [options]"
+  [ -n "$(live_exe)" ] || die "install Live first: notable-setup FILE.zip"
+  shift 2
+  installer="$(realpath -- "$installer")"
+  run=("$WINE" "$installer")
+  case "${installer,,}" in *.msi) run=("$WINE" msiexec.exe /i "$(basename -- "$installer")") ;; esac
+  # Many installers accept only an x64 computer, although the plug-in works on ARM64 too.
+  [ -z "$arm64" ] || export NOTABLE_REPORT_X64=1
+  say "Running $(basename -- "$installer")"
+  (cd "$(dirname -- "$installer")" && "${run[@]}" "$@") >>"$log" 2>&1 || die "the installer failed or was cancelled; see $log"
+  echo "    done. In Live, turn on Settings > Plug-Ins > Use VST3 Plug-In System Folders."
+  exit 0
+fi
+case "${1:-}" in -h|--help) sed -n '2,6s/^# //p' "$0"; exit 0 ;; esac
 
 zip="${1:-}"
 if [ -z "$zip" ]; then
