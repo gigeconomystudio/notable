@@ -44,7 +44,8 @@ EOF
 
   echo "Applying notable's patches"
   for p in "$here/machine-type-attributes.patch" "$here/arm64ec-clang.patch" "$here/file-drop.patch" \
-    "$here/wininet-async-read.patch" "$here/../menu-bar-height.patch"; do
+    "$here/wininet-async-read.patch" "$here/../menu-bar-height.patch" \
+    "$here/other-process-window.patch" "$here/web-font-names.patch"; do
     patch -d "$wine" -Np1 -F0 --no-backup-if-mismatch -i "$p" || die "$(basename "$p") did not apply"
   done
   (cd "$wine" && XDG_CACHE_HOME="$ge" dlls/winevulkan/make_vulkan -x vk.xml -X video.xml &&
@@ -69,7 +70,7 @@ if [ ! -e Makefile ]; then
     { tail -n 20 configure.log >&2; die "configure failed"; }
 fi
 libs=()
-for n in kernelbase kernel32 user32 wininet; do libs+=("$n/aarch64-windows/$n.dll" "$n/i386-windows/$n.dll"); done
+for n in dwrite kernelbase kernel32 user32 wininet; do libs+=("$n/aarch64-windows/$n.dll" "$n/i386-windows/$n.dll"); done
 echo "Building"
 make -j"$jobs" aarch64_LDFLAGS="$align" arm64ec_LDFLAGS="$align" \
   "${libs[@]/#/dlls/}" dlls/win32u/win32u.so dlls/winex11.drv/winex11.so >make.log 2>&1 ||
@@ -89,7 +90,7 @@ orig="$proton/files/lib/wine"
 bad=0
 for f in "${libs[@]}"; do
   f="${f#*/}"
-  # Exactly the two new functions, in each of the views (ARM64 and x64) the file has. None in user32 and wininet.
+  # Exactly the two new functions, in each of the views (ARM64 and x64) the file has. None in the others.
   want=""
   [[ "$f" = */kernel* ]] && want="$(exports "$orig/$f" | cut -d' ' -f1 | sort -u | while read -r v; do
     printf '%s\n' "$v GetMachineTypeAttributes" "$v IsWow64GuestMachineSupported"; done | sort)" || true
