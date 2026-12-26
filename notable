@@ -44,6 +44,10 @@ if [ -n "${NOTABLE_AUDIO_DEVICE:-}" ]; then
   [ -n "$source" ] && export PULSE_SOURCE="$source"
 fi
 
+# Wine keeps copies of large libraries here so that programs can share them (arm64/shared-libraries.patch).
+# Updates leave old ones behind. Wine makes a missing copy again.
+[ -z "$arm64" ] || find "$WINEPREFIX/aligned" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null
+
 args=()
 for arg in "$@"; do
   if [ -e "$arg" ]; then
