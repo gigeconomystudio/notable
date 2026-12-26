@@ -28,7 +28,7 @@ pkgdesc="Runs your own copy of the Windows version of Ableton Live: patched Wine
 arch=('x86_64' 'aarch64')
 url="https://github.com/gigeconomystudio/notable"
 license=('LGPL-2.1-or-later')
-[ "$CARCH" != aarch64 ] || license+=('GPL-3.0-or-later')  # PipeASIO
+[ "${CARCH:-}" != aarch64 ] || license+=('GPL-3.0-or-later')  # PipeASIO
 depends=('alsa-lib' 'cabextract' 'desktop-file-utils' 'fontconfig' 'freetype2' 'gettext' 'glib2'
          'glibc' 'gnutls' 'gst-plugins-base' 'gst-plugins-good' 'hicolor-icon-theme' 'libgcc'
          'libpcap' 'libpulse' 'libunwind' 'libx11' 'libxcomposite' 'libxcursor' 'libxext' 'libxi'
