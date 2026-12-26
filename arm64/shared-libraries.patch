@@ -1,0 +1,111 @@
+ntdll: share large libraries between processes when their file cannot be mapped
+
+Microsoft's WebView2 stores its 335 MB library with parts that do not start on a page boundary, like most
+Windows programs. mmap() needs that, so Wine reads the parts instead, and every browser process gets a copy
+of its own: over 3 GB with Learn View and Splice open. Save an aligned copy of parts of 16 MB and more in the
+prefix ("aligned"), and map that. If anything fails, Wine reads the part as before.
+
+Against the Wine tree of GE-Proton11-20, after GE's own patches.
+
+--- i/dlls/ntdll/unix/virtual.c
++++ w/dlls/ntdll/unix/virtual.c
+@@ -2585,6 +2585,66 @@
+ }
+ 
+ 
++/* Large parts of a library whose place in the file is not page-aligned cannot be mapped. Reading them
++ * costs a private copy in every process, so keep an aligned copy in the prefix, and map that instead. */
++#define ALIGNED_COPY_MIN 0x1000000
++
++static char *get_aligned_copy_name( int fd, size_t size, off_t offset )
++{
++    struct stat st;
++    char *name;
++
++    if (size < ALIGNED_COPY_MIN || !config_dir || fstat( fd, &st ) || !S_ISREG( st.st_mode )) return NULL;
++    if (asprintf( &name, "%s/aligned/%llx-%llx-%llx.%09lx-%llx-%llx", config_dir,
++                  (unsigned long long)st.st_ino, (unsigned long long)st.st_size,
++                  (unsigned long long)st.st_mtim.tv_sec, (long)st.st_mtim.tv_nsec,
++                  (unsigned long long)offset, (unsigned long long)size ) == -1) return NULL;
++    return name;
++}
++
++static BOOL map_aligned_copy( const char *name, void *addr, size_t map_size, size_t size )
++{
++    struct stat st;
++    BOOL ret = FALSE;
++    int fd = open( name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW );
++
++    if (fd == -1) return FALSE;
++    if (!fstat( fd, &st ) && S_ISREG( st.st_mode ) && st.st_uid == getuid() && st.st_size == size)
++        ret = mmap( addr, map_size, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE, fd, 0 ) != MAP_FAILED;
++    close( fd );
++    return ret;
++}
++
++static BOOL save_aligned_copy( const char *name, const char *data, size_t size )
++{
++    char *tmp, *p;
++    size_t pos = 0;
++    ssize_t len;
++    BOOL ret = FALSE;
++    int fd;
++
++    if (asprintf( &tmp, "%s.%d", name, (int)getpid() ) == -1) return FALSE;
++    p = strrchr( tmp, '/' );
++    *p = 0;
++    mkdir( tmp, 0700 );
++    *p = '/';
++    if ((fd = open( tmp, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600 )) != -1)
++    {
++        while (pos < size)
++        {
++            if ((len = write( fd, data + pos, size - pos )) > 0) pos += len;
++            else if (len != -1 || errno != EINTR) break;
++        }
++        ret = pos == size && !fsync( fd );
++        if (close( fd )) ret = FALSE;
++        if (ret && rename( tmp, name )) ret = FALSE;
++        if (!ret) unlink( tmp );
++    }
++    free( tmp );
++    return ret;
++}
++
++
+ /***********************************************************************
+  *           map_file_into_view
+  *
+@@ -2598,6 +2658,7 @@
+     size_t map_size, host_size;
+     int prot = PROT_READ | PROT_WRITE;
+     unsigned int flags = MAP_FIXED;
++    char *copy = NULL;
+ 
+     assert( start < view->size );
+     assert( start + size <= view->size );
+@@ -2633,6 +2694,7 @@
+         switch (errno)
+         {
+         case EINVAL:  /* file offset is not page-aligned, fall back to read() */
++            if (!(vprot & VPROT_WRITE)) copy = get_aligned_copy_name( fd, size, offset );
+             break;
+         case ENOEXEC:
+         case ENODEV:  /* filesystem doesn't support mmap(), fall back to read() */
+@@ -2659,8 +2721,15 @@
+         return STATUS_INVALID_PARAMETER;
+     }
+ 
++    if (copy && map_aligned_copy( copy, host_addr, host_size, size ))
++    {
++        free( copy );
++        return STATUS_SUCCESS;
++    }
+     mprotect( map_addr, map_size, PROT_READ | PROT_WRITE );
+-    pread( fd, map_addr, size, offset );
++    if (pread( fd, map_addr, size, offset ) == size && copy && save_aligned_copy( copy, map_addr, size ))
++        map_aligned_copy( copy, host_addr, host_size, size );
++    free( copy );
+     return STATUS_SUCCESS;
+ }
+ 
