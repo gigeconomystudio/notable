@@ -12,7 +12,8 @@ menu-bar-height.patch
   Makes the same change as patch 0029 of ableton-linux by shibco and
   contributors, https://github.com/shibco/ableton-linux, LGPL-2.1.
 
-arm64/machine-type-attributes.patch, arm64/arm64ec-clang.patch
+arm64/machine-type-attributes.patch, arm64/arm64ec-clang.patch,
+arm64/wininet-async-read.patch
   Modify Wine, LGPL-2.1-or-later. Written for this project.
 
 arm64/file-drop.patch
@@ -24,8 +25,8 @@ win32u.so rebuilt from the Wine 11.23 source plus menu-bar-height.patch.
 
 The built ARM64 package contains GE-Proton 11-19 by GloriousEggroll and
 contributors, https://github.com/GloriousEggroll/proton-ge-custom, with
-win32u.so, winex11.so, kernelbase.dll, kernel32.dll and user32.dll rebuilt from
-its Wine source plus the patches above. GE-Proton is based on Valve's Proton
+win32u.so, winex11.so, kernelbase.dll, kernel32.dll, user32.dll and wininet.dll
+rebuilt from its Wine source plus the patches above. GE-Proton is based on Valve's Proton
 and includes many projects under their own licenses; the package installs
 GE-Proton's license files in /usr/share/licenses/notable/proton.
 
