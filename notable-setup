@@ -2,6 +2,7 @@
 # Install Ableton Live from your own Ableton download into its own Wine folder.
 # Usage: notable-setup [ableton_live_....zip]
 #        notable-setup --repair      (only re-check the C++ runtime)
+#        notable-setup --learn-view  (ARM64: add the browser that Learn View needs, about 1.2 GB)
 set -euo pipefail
 
 config="${XDG_CONFIG_HOME:-$HOME/.config}/notable/config"
@@ -102,7 +103,26 @@ if [ "${1:-}" = "--repair" ]; then
   echo "    done"
   exit 0
 fi
-case "${1:-}" in -h|--help) sed -n '2,4s/^# //p' "$0"; exit 0 ;; esac
+if [ "${1:-}" = "--learn-view" ]; then
+  [ -n "$arm64" ] || die "this was only tested on ARM64"
+  exe="$(live_exe)"
+  [ -n "$exe" ] || die "install Live first: notable-setup FILE.zip"
+  ! pgrep -u "$(id -u)" -f 'Ableton Live .*\.exe' >/dev/null || die "close Live first"
+  webview="$WINEPREFIX/drive_c/Program Files (x86)/Microsoft/EdgeWebView/Application"
+  browser() { find "$webview" -maxdepth 2 -name msedgewebview2.exe 2>/dev/null | head -n1; }
+  if [ -z "$(browser)" ]; then
+    # Ableton includes Microsoft's installer, which downloads the ARM64 version.
+    installer="$(dirname "$(dirname "$exe")")/Redist/MicrosoftEdgeWebview2Setup.exe"
+    [ -f "$installer" ] || die "Live's folder has no WebView2 installer"
+    say "Installing Microsoft WebView2 (downloads from Microsoft, a few minutes)"
+    timeout 1800 "$WINE" "$installer" /silent /install >>"$log" 2>&1 || die "the installer failed; see $log"
+    "$WINESERVER" -k || true  # Microsoft's updater would keep running
+    [ -n "$(browser)" ] || die "the installer finished but WebView2 is missing; see $log"
+  fi
+  echo "    done. In Live, choose Help > Learn View."
+  exit 0
+fi
+case "${1:-}" in -h|--help) sed -n '2,5s/^# //p' "$0"; exit 0 ;; esac
 
 zip="${1:-}"
 if [ -z "$zip" ]; then

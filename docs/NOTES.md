@@ -41,7 +41,8 @@ ending with a clean exit. Before the fix it failed within minutes.
 
 ## Open
 
-- WebView2's GPU process exits repeatedly, then its browser process stops. `--disable-gpu` did not help.
+- On x86_64, WebView2's GPU process exits repeatedly, then its browser process stops. `--disable-gpu` did
+  not help. ARM64 does not have this problem, see [Learn View](#arm64) there.
 - ASIO. WineASIO has not been tried. With DirectSound at its default buffer, Live reported 279 ms of
   overall latency (8192 samples in, 186 ms of that).
 
@@ -123,6 +124,19 @@ table of links between blocks (about 25 MB) that belongs to each buffer. Since 1
 to the new one when it next translates something. After six hours two old ones of 512 MB were left. A 256 MB
 buffer did not help: three old ones were left after an hour and a half, and 2 of the 7 dropouts in 50 plays
 came within 4 s of a replacement.
+
+**Learn View.** Its browser (WebView2 159, the ARM64 build) runs in a process of its own. Three faults in
+Wine, all fixed since 11.23-9:
+
+- The picture was 23 pixels too high, so clicks missed. Only the process that owns Live's window knew the
+  height of the menu bar (`arm64/other-process-window.patch`).
+- Still pictures appeared one step late: the picture was copied before the new one had arrived. Same patch.
+- One lesson closed the page every time. Bold text uses an Ableton web font with an empty style name, and
+  `dwrite.dll` crashed on it (`arm64/web-font-names.patch`).
+
+With the fixes all 22 lessons opened and played. Ableton puts Microsoft's installer for the browser in Live's
+`Redist` folder; `notable-setup --learn-view` runs it, which took one minute. The open panel uses about
+8% of one core, a video 23%.
 
 **Smaller buffers.** Live's own test tone, 11 seconds per size, on a silent virtual output:
 
