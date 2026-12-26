@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Build FEX's emulator for x64 programs (libarm64ecfex.dll) with notable's fixes, from the commit that a
+# GE-Proton release uses.
+# Usage: build-fex SOURCES LLVM_MINGW GE_PROTON OUT
+#   SOURCES holds the unpacked FEX-*, fmt-*, range-v3-*, rpmalloc-*, unordered_dense-*, xxHash-* and
+#   cpp-optparse-* archives. OUT gets the finished file, laid out like GE-Proton's files/lib/wine.
+set -euo pipefail
+[ $# -eq 4 ] || { sed -n '2,6s/^# //p' "$0"; exit 2; }
+here="$(dirname "$(realpath "$0")")"
+sources="$(realpath "$1")" llvm="$(realpath "$2")" proton="$(realpath "$3")"
+mkdir -p "$4"; out="$(realpath "$4")"
+export PATH="$llvm/bin:$PATH"
+die() { echo "build-fex: $*" >&2; exit 1; }
+find_source() {
+  local d=("$sources/$1"-*/)
+  [ ${#d[@]} -eq 1 ] && [ -d "${d[0]}" ] || die "expected one $1 source in $sources"
+  echo "${d[0]%/}"
+}
+
+fex="$(find_source FEX)" build="$sources/fex-build"
+commit="${fex##*-}"
+if [ ! -e "$fex/.notable-prepared" ]; then
+  for m in fmt range-v3 rpmalloc unordered_dense xxHash:xxhash; do
+    m_source="$(find_source "${m%:*}")"
+    cp -a "$m_source/." "$fex/External/${m#*:}/"
+  done
+  m_source="$(find_source cpp-optparse)"
+  cp -a "$m_source/." "$fex/Source/Common/cpp-optparse/"
+  patch -d "$fex" -Np1 -F0 --no-backup-if-mismatch -i "$here/fex-code-buffer.patch" ||
+    die "fex-code-buffer.patch did not apply"
+  touch "$fex/.notable-prepared"
+fi
+
+echo "Configuring FEX"
+# FEX sets its own compiler flags; makepkg's are for Linux programs.
+unset CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+cmake -S "$fex" -B "$build" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE="$fex/Data/CMake/toolchain_mingw.cmake" -DMINGW_TRIPLE=arm64ec-w64-mingw32 \
+  -DENABLE_FEXCORE_PROFILER=True -DENABLE_LTO=False -DBUILD_TESTING=False -DTUNE_CPU=none \
+  -DRANGES_NATIVE=OFF -DBUILD_STEAM_SUPPORT=True -DOVERRIDE_VERSION="notable-${commit::7}" \
+  -DOVERRIDE_HASH="${commit::7}" >"$sources/fex-configure.log" 2>&1 ||
+  { tail -n 20 "$sources/fex-configure.log" >&2; die "configure failed"; }
+echo "Building FEX"
+cmake --build "$build" -j"${JOBS:-$(nproc)}" --target arm64ecfex >"$sources/fex-make.log" 2>&1 ||
+  { grep -E 'error' "$sources/fex-make.log" | head -n 20 >&2; die "the build failed"; }
+
+mkdir -p "$out/aarch64-windows"
+dll="$(find "$build" -name libarm64ecfex.dll -print -quit)"
+[ -n "$dll" ] || die "no libarm64ecfex.dll was built"
+# Wine loads this file before kernel32, so it can only use what the original uses.
+names() { llvm-readobj --coff-exports --coff-imports "$1" | awk '/Name:|Symbol:/ {print $1, $2}' | sort -u; }
+extra="$(comm -13 <(names "$proton/files/lib/wine/aarch64-windows/libarm64ecfex.dll") <(names "$dll"))"
+[ -z "$extra" ] || { echo "$extra" >&2; die "the new emulator uses functions that GE-Proton's does not"; }
+install -m644 "$dll" "$out/aarch64-windows/"
+echo "Done: $out"
