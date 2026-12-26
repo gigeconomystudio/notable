@@ -1,0 +1,28 @@
+dwrite: accept fonts with an empty face name
+
+Ableton's web fonts have an empty style name. Wine then kept no name at all and crashed when it read it,
+which closed any page in Live's Learn View that shows bold or italic text.
+
+Against the Wine tree of GE-Proton11-20, after GE's own patches.
+
+diff --git a/dlls/dwrite/font.c b/dlls/dwrite/font.c
+--- a/dlls/dwrite/font.c
++++ b/dlls/dwrite/font.c
+@@ -4351,7 +4351,16 @@
+     stream_desc.face_index = desc->index;
+     opentype_get_font_properties(&stream_desc, &props);
+     opentype_get_font_metrics(&stream_desc, &data->metrics, NULL);
+-    opentype_get_font_facename(&stream_desc, props.lf.lfFaceName, &data->names);
++    if (FAILED(opentype_get_font_facename(&stream_desc, props.lf.lfFaceName, &data->names)))
++    {
++        /* Fonts made for web pages can have an empty face name. */
++        if (FAILED(hr = create_localizedstrings(&data->names)) ||
++                FAILED(hr = add_localizedstring(data->names, L"en-us", L"")))
++        {
++            release_font_data(data);
++            return hr;
++        }
++    }
+ 
+     if (FAILED(hr = opentype_get_font_familyname(&stream_desc, family_model, &data->family_names)))
+     {

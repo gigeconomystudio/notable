@@ -1,0 +1,325 @@
+winex11: draw windows that belong to another process in the right place, and up to date
+
+Live's Learn View is a browser (WebView2) in a process of its own, inside Live's window. Its picture was
+drawn too high by the height of Live's menu bar, because only the process that owns the outer window knew
+about the menu. That process now publishes the offset as a window property.
+
+The picture was also one step behind: it was copied into Live's window before the new frame had arrived on
+the X server. A helper thread now copies it again when the X Damage extension reports the frame.
+
+Against the Wine tree of GE-Proton11-20, after GE's own patches and menu-bar-height.patch.
+
+diff --git a/dlls/winex11.drv/init.c b/dlls/winex11.drv/init.c
+--- a/dlls/winex11.drv/init.c
++++ b/dlls/winex11.drv/init.c
+@@ -24,12 +24,17 @@
+ 
+ #include "config.h"
+ 
++#include <dlfcn.h>
++#include <fcntl.h>
++#include <pthread.h>
++#include <signal.h>
+ #include <stdarg.h>
+ #include <string.h>
+ 
+ #include "windef.h"
+ #include "winbase.h"
+ #include "winreg.h"
++#include <X11/extensions/Xdamage.h>
+ #include "x11drv.h"
+ #include "xcomposite.h"
+ #include "wine/debug.h"
+@@ -393,6 +398,151 @@
+     return 0;
+ }
+ 
++/* A frame presented to an offscreen window arrives there some time after the present call returned,
++ * so copying the window right away shows the previous frame, and the last one is never seen. Windows of
++ * other processes, e.g. embedded browsers, only present when something changes: copy them again when the
++ * X server reports that the frame has arrived. The thread isn't a Wine thread, it may only use Xlib. */
++struct late_copy
++{
++    struct list entry;
++    Window src, dst;
++    Damage damage;
++    RECT rect;
++    XRectangle *clip;
++    unsigned int clip_count;
++};
++
++static pthread_mutex_t late_copy_lock = PTHREAD_MUTEX_INITIALIZER;
++static struct list late_copies = LIST_INIT( late_copies );
++static Display *late_copy_display;
++static int damage_event_base;
++static typeof(XDamageQueryExtension) *pXDamageQueryExtension;
++static typeof(XDamageCreate) *pXDamageCreate;
++static typeof(XDamageDestroy) *pXDamageDestroy;
++static typeof(XDamageSubtract) *pXDamageSubtract;
++
++static void *late_copy_thread( void *arg )
++{
++    XGCValues values = {.subwindow_mode = IncludeInferiors, .graphics_exposures = False};
++    struct late_copy *copy;
++    XEvent event;
++    GC gc;
++
++    for (;;)
++    {
++        XNextEvent( late_copy_display, &event );
++        if (event.type != damage_event_base + XDamageNotify) continue;
++
++        pthread_mutex_lock( &late_copy_lock );
++        LIST_FOR_EACH_ENTRY( copy, &late_copies, struct late_copy, entry )
++        {
++            if (copy->damage != ((XDamageNotifyEvent *)&event)->damage) continue;
++            pXDamageSubtract( late_copy_display, copy->damage, None, None );
++            if (!copy->dst) break;
++            gc = XCreateGC( late_copy_display, copy->dst, GCSubwindowMode | GCGraphicsExposures, &values );
++            if (copy->clip) XSetClipRectangles( late_copy_display, gc, copy->rect.left, copy->rect.top,
++                                                copy->clip, copy->clip_count, YXBanded );
++            XCopyArea( late_copy_display, copy->src, copy->dst, gc, 0, 0, copy->rect.right - copy->rect.left,
++                       copy->rect.bottom - copy->rect.top, copy->rect.left, copy->rect.top );
++            XFreeGC( late_copy_display, gc );
++            break;
++        }
++        pthread_mutex_unlock( &late_copy_lock );
++        XFlush( late_copy_display );
++    }
++    return NULL;
++}
++
++static void late_copy_init(void)
++{
++    sigset_t all, old;
++    pthread_t thread;
++    Display *display;
++    void *lib;
++    int error;
++
++    if (!(lib = dlopen( "libXdamage.so.1", RTLD_NOW )) ||
++        !(pXDamageQueryExtension = dlsym( lib, "XDamageQueryExtension" )) ||
++        !(pXDamageCreate = dlsym( lib, "XDamageCreate" )) ||
++        !(pXDamageDestroy = dlsym( lib, "XDamageDestroy" )) ||
++        !(pXDamageSubtract = dlsym( lib, "XDamageSubtract" )))
++    {
++        WARN( "libXdamage not found, the last frame of windows of other processes may be missing\n" );
++        return;
++    }
++    if (!(display = XOpenDisplay( DisplayString( gdi_display ) ))) return;
++    fcntl( ConnectionNumber( display ), F_SETFD, FD_CLOEXEC );
++    if (!pXDamageQueryExtension( display, &damage_event_base, &error ))
++    {
++        XCloseDisplay( display );
++        return;
++    }
++
++    /* Wine's signal handlers need a Wine thread */
++    sigfillset( &all );
++    pthread_sigmask( SIG_BLOCK, &all, &old );
++    late_copy_display = display;
++    if (pthread_create( &thread, NULL, late_copy_thread, NULL ))
++    {
++        late_copy_display = NULL;
++        XCloseDisplay( display );
++    }
++    else pthread_detach( thread );
++    pthread_sigmask( SIG_SETMASK, &old, NULL );
++}
++
++BOOL is_late_copy_display( Display *display )
++{
++    return display == late_copy_display;
++}
++
++static struct late_copy *late_copy_create( Window window )
++{
++    static pthread_once_t once = PTHREAD_ONCE_INIT;
++    struct late_copy *copy;
++
++    pthread_once( &once, late_copy_init );
++    if (!late_copy_display || !(copy = calloc( 1, sizeof(*copy) ))) return NULL;
++    copy->src = window;
++
++    pthread_mutex_lock( &late_copy_lock );
++    copy->damage = pXDamageCreate( late_copy_display, window, XDamageReportNonEmpty );
++    list_add_tail( &late_copies, &copy->entry );
++    pthread_mutex_unlock( &late_copy_lock );
++    XFlush( late_copy_display );
++    return copy;
++}
++
++/* remember where the last frame was copied to; dst is None when it can't simply be copied again */
++static void late_copy_update( struct late_copy *copy, Window dst, const RECT *rect, HRGN region )
++{
++    RGNDATA *data = region ? X11DRV_GetRegionData( region, 0 ) : NULL;
++    XRectangle *clip = NULL;
++
++    if (data && (clip = malloc( max( data->rdh.nCount, 1 ) * sizeof(*clip) )))
++        memcpy( clip, data->Buffer, data->rdh.nCount * sizeof(*clip) );
++
++    pthread_mutex_lock( &late_copy_lock );
++    free( copy->clip );
++    copy->clip = clip;
++    copy->clip_count = clip ? data->rdh.nCount : 0;
++    copy->rect = *rect;
++    copy->dst = region && !clip ? None : dst;
++    pthread_mutex_unlock( &late_copy_lock );
++    free( data );
++}
++
++static void late_copy_destroy( struct late_copy *copy )
++{
++    pthread_mutex_lock( &late_copy_lock );
++    list_remove( &copy->entry );
++    pXDamageDestroy( late_copy_display, copy->damage );
++    pthread_mutex_unlock( &late_copy_lock );
++    XFlush( late_copy_display );
++    free( copy->clip );
++    free( copy );
++}
++
+ static const struct client_surface_funcs x11drv_client_surface_funcs;
+ 
+ struct x11drv_client_surface
+@@ -408,6 +558,7 @@
+     HDC hdc_src;
+     HDC hdc_dst;
+     BOOL other_process;
++    struct late_copy *late_copy;
+ 
+     BYTE *shape_age;
+     unsigned int shape_cols;
+@@ -443,6 +594,7 @@
+ 
+     TRACE( "%s\n", debugstr_client_surface( client ) );
+ 
++    if (surface->late_copy) late_copy_destroy( surface->late_copy );
+     if (surface->colormap != default_colormap) XFreeColormap( gdi_display, surface->colormap );
+     if (surface->window) destroy_client_window( hwnd, surface->window );
+     if (surface->hdc_dst) NtGdiDeleteObjectApp( surface->hdc_dst );
+@@ -1111,6 +1263,11 @@
+                     data->rects.client.top - data->rects.visible.top );
+         release_win_data( data );
+     }
++    else
++    {
++        POINT offset = get_client_offset_prop( toplevel );
++        OffsetRect( &rect_dst, offset.x, offset.y );
++    }
+     /* the client window covers the whole window, around its scaled contents */
+     if (!IsRectEmpty( &surface->client.content_rect )) rect_dst = surface->rect;
+ 
+@@ -1118,6 +1275,13 @@
+         set_dc_drawable( surface->hdc_dst, window, &rect_dst, IncludeInferiors );
+     if (region) NtGdiExtSelectClipRgn( surface->hdc_dst, region, RGN_COPY );
+ 
++    if (surface->late_copy)
++    {
++        BOOL same_size = rect_dst.right - rect_dst.left == surface->rect.right &&
++                         rect_dst.bottom - rect_dst.top == surface->rect.bottom;
++        late_copy_update( surface->late_copy, same_size ? window : None, &rect_dst, region );
++    }
++
+     if (update_layered_overlay_shape( surface, toplevel ))
+         NtGdiStretchBlt( surface->hdc_dst, 0, 0, rect_dst.right - rect_dst.left, rect_dst.bottom - rect_dst.top,
+                          surface->hdc_src, 0, 0, surface->rect.right, surface->rect.bottom, SRCCOPY, 0 );
+@@ -1215,6 +1379,7 @@
+             XMapWindow( gdi_display, surface->window );
+             XSync( gdi_display, False );
+             surface->other_process = TRUE;
++            surface->late_copy = late_copy_create( surface->window );
+         }
+         WARN( "Other process window %p / %#lx.\n", hwnd, surface->window );
+     }
+diff --git a/dlls/winex11.drv/window.c b/dlls/winex11.drv/window.c
+--- a/dlls/winex11.drv/window.c
++++ b/dlls/winex11.drv/window.c
+@@ -109,6 +109,9 @@
+ static XContext win_data_context = 0;
+ static XContext host_window_context = 0;
+ 
++/* where the client area is inside the X window, for processes drawing into a window of another one */
++static const WCHAR client_offset_prop[] =
++    {'_','_','w','i','n','e','_','x','1','1','_','c','l','i','e','n','t','_','o','f','f','s','e','t',0};
+ static const WCHAR whole_window_prop[] =
+     {'_','_','w','i','n','e','_','x','1','1','_','w','h','o','l','e','_','w','i','n','d','o','w',0};
+ static const WCHAR clip_window_prop[] =
+@@ -423,6 +426,25 @@
+     return hwnd;
+ }
+ 
++static void set_client_offset_prop( struct x11drv_win_data *data )
++{
++    int x = data->rects.client.left - data->rects.visible.left, y = data->rects.client.top - data->rects.visible.top;
++
++    NtUserSetProp( data->hwnd, client_offset_prop, (HANDLE)(UINT_PTR)MAKELONG( x, y ) );
++}
++
++/***********************************************************************
++ *              get_client_offset_prop
++ *
++ * Position of the client area inside the X window, for a toplevel window of another process.
++ */
++POINT get_client_offset_prop( HWND hwnd )
++{
++    UINT offset = (UINT_PTR)NtUserGetProp( hwnd, client_offset_prop );
++    POINT pt = {(short)LOWORD( offset ), (short)HIWORD( offset )};
++    return pt;
++}
++
+ /***********************************************************************
+  *              alloc_win_data
+  */
+@@ -3000,6 +3022,7 @@
+ 
+     XSaveContext( data->display, data->whole_window, winContext, (char *)data->hwnd );
+     NtUserSetProp( data->hwnd, whole_window_prop, (HANDLE)data->whole_window );
++    set_client_offset_prop( data );
+ 
+     set_gamescope_overlay_prop( data->display, data->whole_window, data->hwnd );
+ 
+@@ -3072,6 +3095,7 @@
+     /* Outlook stops processing messages after destroying a dialog, so we need an explicit flush */
+     XFlush( data->display );
+     NtUserRemoveProp( data->hwnd, whole_window_prop );
++    NtUserRemoveProp( data->hwnd, client_offset_prop );
+ 
+     /* It's possible that we are in a different thread, when called from
+      * set_window_visual, and about to recreate the window. In this case
+@@ -3918,6 +3942,10 @@
+         return;
+     }
+ 
++    if (data->rects.client.left - data->rects.visible.left != old_rects.client.left - old_rects.visible.left ||
++        data->rects.client.top - data->rects.visible.top != old_rects.client.top - old_rects.visible.top)
++        set_client_offset_prop( data );
++
+     /* Hack for bug 26914 Resident Evil 2 (883710) window invisible on the screen with Mutter Wayland
+      *
+      * The root cause is a Mutter Wayland bug. However, until the fix for Mutter is widely deployed,
+diff --git a/dlls/winex11.drv/x11drv.h b/dlls/winex11.drv/x11drv.h
+--- a/dlls/winex11.drv/x11drv.h
++++ b/dlls/winex11.drv/x11drv.h
+@@ -741,6 +741,8 @@
+ extern void release_win_data( struct x11drv_win_data *data );
+ extern void set_window_parent( struct x11drv_win_data *data, Window parent );
+ extern Window X11DRV_get_whole_window( HWND hwnd );
++extern POINT get_client_offset_prop( HWND hwnd );
++extern BOOL is_late_copy_display( Display *display );
+ extern Window get_dummy_parent(void);
+ 
+ extern void set_surface_window_rects( struct window_surface *window_surface, const struct window_rects *rects );
+diff --git a/dlls/winex11.drv/x11drv_main.c b/dlls/winex11.drv/x11drv_main.c
+--- a/dlls/winex11.drv/x11drv_main.c
++++ b/dlls/winex11.drv/x11drv_main.c
+@@ -231,6 +231,9 @@
+     /* the clipboard display interacts with external windows, ignore all errors */
+     if (display == clipboard_display) return TRUE;
+ 
++    /* so does the display that copies frames into windows of other processes */
++    if (is_late_copy_display( display )) return TRUE;
++
+     /* ignore a number of errors on gdi display caused by creating/destroying windows */
+     if (display == gdi_display)
+     {
