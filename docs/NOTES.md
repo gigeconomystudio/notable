@@ -182,6 +182,10 @@ With Splice showing, Live ignored the first click after its welcome window close
 On the first start after "Authorize later", or after signing in, Live sets up its library for about three
 minutes. It ignores clicks until that is done.
 
+**Drop-down lists on Sway** ignored the mouse: Sway told Wine that they were in the middle of the screen. Since
+11.23-12 they place themselves (`arm64/lists-on-sway.patch`, used only when `SWAYSOCK` is set). Two lists then
+opened in the right place, followed the mouse, and closed; a choice was taken.
+
 **File drops were refused** when the button was released right after the pointer entered the window.
 Dropping a file from an X11 test program on a Windows test program, on a separate desktop, twice each:
 
