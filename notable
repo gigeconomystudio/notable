@@ -44,9 +44,11 @@ if [ -n "${NOTABLE_AUDIO_DEVICE:-}" ]; then
   [ -n "$source" ] && export PULSE_SOURCE="$source" PIPEASIO_INPUT_DEVICE="$source"
 fi
 
-# PipeASIO, the low-latency sound driver. Register it on the first start and after an update.
+# PipeASIO, the low-latency sound driver. Register it on the first start and after an update. Proton copies the
+# file by itself when it updates the Wine folder, but does not register it, so check the registry as well.
 asio="$WINE_ROOT/proton/files/lib/wine/aarch64-windows/pipeasio64.dll"
-if [ -n "$arm64" ] && [ -f "$asio" ] && ! cmp -s "$asio" "$WINEPREFIX/drive_c/windows/system32/pipeasio64.dll"; then
+if [ -n "$arm64" ] && [ -f "$asio" ] && { ! cmp -s "$asio" "$WINEPREFIX/drive_c/windows/system32/pipeasio64.dll" ||
+  ! grep -qaF '[Software\\ASIO\\PipeASIO]' "$WINEPREFIX/system.reg"; }; then
   install -m644 "$asio" "$WINEPREFIX/drive_c/windows/system32/pipeasio64.dll"
   "$wine" regsvr32.exe /s pipeasio64.dll >&2 || {
     rm -f -- "$WINEPREFIX/drive_c/windows/system32/pipeasio64.dll"  # try again next time
