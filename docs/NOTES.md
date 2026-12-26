@@ -138,6 +138,19 @@ With the fixes all 22 lessons opened and played. Ableton puts Microsoft's instal
 `Redist` folder; `notable-setup --learn-view` runs it, which took one minute. The open panel uses about
 8% of one core, a video 23%.
 
+**Memory of the browser panels.** Learn View and Splice each start a browser with several processes, and Wine
+gave every one its own copy of a 335 MB library. With both panels open at the start, Live took over 7 GB. Since
+11.23-11 the processes share one copy, kept in `pfx/aligned` (about 580 MB for Live and the browser;
+`arm64/shared-libraries.patch`). Memory still available on a computer with 16 GB, about 8.6 GB before the start:
+
+| Package | Available with both panels open |
+|---|---|
+| Without the patch | under 1.6 GB and falling, stopped after 12 s |
+| With it | 4.6 GB, steady |
+
+With the patch, Live started and closed normally 15 times out of 15. The demo song played 10 times: 8 without a
+dropout, 2 with one (160 and 50 ms), at places where they also happened before.
+
 **Smaller buffers.** Live's own test tone, 11 seconds per size, on a silent virtual output:
 
 | Output buffer | Glitches |

@@ -69,7 +69,8 @@ installer until it finishes.
 - **Cannot be installed next to the Notable note-taking app** (`notable-bin`), which uses the same
   command name.
 - **Learn View** needs one more command on ARM64: `notable-setup --learn-view` adds Microsoft's WebView2
-  browser (about 1.2 GB). On x86_64 the panel can stay blank, because that browser's GPU process crashes.
+  browser (about 1.2 GB on disk). Each of the panels Learn View and Splice then needs memory while it is open;
+  with 8 GB, keep them closed. On x86_64 the panel can stay blank, because that browser's GPU process crashes.
   The Splice panel uses the same browser. It opens on ARM64; signing in has not been tested.
 - **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
   buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring. Smaller
