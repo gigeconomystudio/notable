@@ -15,8 +15,8 @@ jobs:
           persist-credentials: false
       - name: Scripts
         run: |
-          for f in notable notable-setup install.sh arm64/wine arm64/build-libs arm64/build-fex arm64/build-asio PKGBUILD; do bash -n "$f"; done
-          shellcheck -S warning notable notable-setup install.sh arm64/wine arm64/build-libs arm64/build-fex arm64/build-asio
+          for f in notable notable-setup install.sh arm64/wine arm64/build-libs arm64/build-fex arm64/build-asio arm64/sound-priority PKGBUILD; do bash -n "$f"; done
+          shellcheck -S warning notable notable-setup install.sh arm64/wine arm64/build-libs arm64/build-fex arm64/build-asio arm64/sound-priority
       - name: Checksums in PKGBUILD
         run: |
           bash -c 'set -eu; . ./PKGBUILD; for i in "${!source[@]}"; do echo "${sha256sums[$i]}  ${source[$i]}"; done' | sha256sum -c
