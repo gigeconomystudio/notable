@@ -1,0 +1,251 @@
+diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
+index 9340b627b..08de5adf4 100644
+--- a/FEXCore/Source/Interface/Core/Core.cpp
++++ b/FEXCore/Source/Interface/Core/Core.cpp
+@@ -892,6 +892,12 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+   {
+     FEXCORE_PROFILE_ACCUMULATION(Thread, AccumulatedDiskCacheLookupTime);
+     Hit = DiskCache.Lookup(Thread, Region, GuestRIP, DiskCacheGuestCodeKey);
++    if (Hit && std::ranges::any_of(Hit->GuestPages, [&](uint64_t Page) {
++          return SyscallHandler->QueryGuestExecutableRange(Thread, Page).ValidateCode;
++        })) {
++      // The cached code might not validate itself.
++      Hit.reset();
++    }
+     if (Hit && !DiskCache.IsValidating()) {
+       auto LoadedCode = Thread->CPUBackend->LoadCachedCode(Hit->HostCode);
+       if (LoadedCode.BlockBegin) {
+@@ -1086,7 +1092,15 @@ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadS
+ }
+ 
+ void ContextImpl::ThreadRemoveCodeEntryFromJit(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP) {
+-  static_cast<ContextImpl*>(Frame->Thread->CTX)->SyscallHandler->InvalidateGuestCodeRange(Frame->Thread, GuestRIP, 1);
++  auto Thread = Frame->Thread;
++  auto CTX = static_cast<ContextImpl*>(Thread->CTX);
++  if (CTX->SyscallHandler->QueryGuestExecutableRange(Thread, GuestRIP).ValidateCode) {
++    // Every block on this page validates itself, so only the changed one needs to go.
++    auto lk = GuardSignalDeferringSection<std::shared_lock>(CTX->CodeInvalidationMutex, Thread);
++    Thread->LookupCache->EraseBlock(GuestRIP);
++    return;
++  }
++  CTX->SyscallHandler->InvalidateGuestCodeRange(Thread, GuestRIP, 1);
+ }
+ 
+ std::optional<CustomIRResult>
+diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
+index c61b4a651..7b94af882 100644
+--- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
++++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
+@@ -646,7 +646,11 @@ void Dispatcher::EmitDispatcher() {
+     // It's also the end of block and RIP might have changed, so we jump directly to the top of the loop.
+     ThreadDispatchRemoveCodeEntry = GetCursorAddress<uint64_t>();
+ 
+-    // Arguments are already in x0, x1. Just jump to the handler.
++    // Arguments are already in x0, x1, but the guarded region can clobber them.
++    mov(ARMEmitter::XReg::x3, ARMEmitter::XReg::x1);
++    EmitSignalGuardedRegion([&]() {
++    mov(ARMEmitter::XReg::x0, STATE);
++    mov(ARMEmitter::XReg::x1, ARMEmitter::XReg::x3);
+     ldr(ARMEmitter::XReg::x2, STATE, offsetof(FEXCore::Core::CpuStateFrame, Pointers.ThreadRemoveCodeEntryFromJIT));
+     if (!CTX->Config.DisableVixlIndirectCalls) [[unlikely]] {
+       GenerateIndirectRuntimeCall<void, void*, void*>(ARMEmitter::Reg::r2);
+@@ -658,6 +662,7 @@ void Dispatcher::EmitDispatcher() {
+       .OptionalReg = ARMEmitter::Reg::r1,
+       .OptionalReg2 = ARMEmitter::Reg::r2,
+     });
++    });
+ 
+     // Now go back to the regular dispatcher loop
+     (void)b(&LoopTop);
+diff --git a/FEXCore/Source/Interface/Core/Frontend.cpp b/FEXCore/Source/Interface/Core/Frontend.cpp
+index 94e4ac522..325740dfd 100644
+--- a/FEXCore/Source/Interface/Core/Frontend.cpp
++++ b/FEXCore/Source/Interface/Core/Frontend.cpp
+@@ -114,6 +114,8 @@ int32_t Decoder::CheckRangeExecutable(uint64_t Address, uint64_t Size) {
+     ExecutableRangeBase = RangeInfo.Base;
+     ExecutableRangeEnd = RangeInfo.Base + RangeInfo.Size;
+     ExecutableRangeWritable = RangeInfo.Writable;
++    ExecutableRangeValidate = RangeInfo.ValidateCode;
++    InstNeedsValidation |= ExecutableRangeValidate;
+ 
+     if (RangeInfo.Size == 0) {
+       // Return the number of bytes that couldn't be decoded.
+@@ -127,6 +129,8 @@ int32_t Decoder::CheckRangeExecutable(uint64_t Address, uint64_t Size) {
+     }
+   }
+ 
++  InstNeedsValidation |= ExecutableRangeValidate;
++
+   // Say all bytes are readable.
+   return Size;
+ }
+@@ -1164,6 +1168,11 @@ void Decoder::BranchTargetInMultiblockRange() {
+     return;
+   }
+ 
++  if (ExecutableRangeValidate) {
++    // This code gets rewritten often. Only compile what is about to run, so that little is thrown away.
++    return;
++  }
++
+   // If the RIP setting is conditional AND within our symbol range then it can be considered for multiblock
+   uint64_t TargetRIP = 0;
+   const auto GPRSize = GetGPROpSize();
+@@ -1701,6 +1710,11 @@ void Decoder::DecodeLoop(const uint8_t* _InstStream, uint64_t GuestSizePause) {
+         break;
+       }
+ 
++      if (InstNeedsValidation) {
++        BlockIt->ForceFullSMCDetection = true;
++        InstNeedsValidation = false;
++      }
++
+       if (GuestSizePause) {
+         if (GuestSizePause > DecodeInst->InstSize) {
+           GuestSizePause -= DecodeInst->InstSize;
+diff --git a/FEXCore/Source/Interface/Core/Frontend.h b/FEXCore/Source/Interface/Core/Frontend.h
+index ade14bc44..77c4ed235 100644
+--- a/FEXCore/Source/Interface/Core/Frontend.h
++++ b/FEXCore/Source/Interface/Core/Frontend.h
+@@ -158,6 +158,8 @@ private:
+   uint64_t ExecutableRangeBase {};
+   uint64_t ExecutableRangeEnd {};
+   bool ExecutableRangeWritable {};
++  bool ExecutableRangeValidate {};
++  bool InstNeedsValidation {};
+   bool HitNonExecutableRange {};
+   bool HitBadRelocation {};
+   uint32_t HitBreakpoint {~0U};
+diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interface/Core/LookupCache.h
+index 391d48560..07d6d2354 100644
+--- a/FEXCore/Source/Interface/Core/LookupCache.h
++++ b/FEXCore/Source/Interface/Core/LookupCache.h
+@@ -338,6 +338,13 @@ public:
+     }
+   }
+ 
++  // Removes a single block, leaving the other blocks on its pages alone
++  void EraseBlock(uint64_t Address) {
++    auto lk = Shared->AcquireWriteLock();
++    Shared->Erase(Address, lk);
++    InvalidateCache(Address, lk);
++  }
++
+   // Invalidates all L1/L2 entries for all guest block that intersect the given range
+   bool InvalidateCacheRange(uint64_t Start, uint64_t Length) {
+     auto lk = Shared->AcquireWriteLock();
+diff --git a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
+index eee502364..6464639e1 100644
+--- a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
++++ b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
+@@ -12,9 +12,9 @@
+ #endif
+ 
+ namespace FEXCore::CPU {
+-static constexpr size_t INITIAL_CODE_SIZE = 1024 * 1024 * 16;
++static constexpr size_t INITIAL_CODE_SIZE = 1024 * 1024 * 512;
+-// We don't want to move above 128MB atm because that means we will have to encode longer jumps
++// Jumps between blocks that are more than 128MB apart go through ExitFunctionLinkData::HostCode.
+-static constexpr size_t MAX_CODE_SIZE = 1024 * 1024 * 128;
++static constexpr size_t MAX_CODE_SIZE = 1024 * 1024 * 512;
+ 
+ CodeBuffer::CodeBuffer(size_t Size, bool ShouldBeNamed)
+   : AllocatedSize(Size) {
+diff --git a/FEXCore/include/FEXCore/HLE/SyscallHandler.h b/FEXCore/include/FEXCore/HLE/SyscallHandler.h
+index 0ba0218e3..6672993a1 100644
+--- a/FEXCore/include/FEXCore/HLE/SyscallHandler.h
++++ b/FEXCore/include/FEXCore/HLE/SyscallHandler.h
+@@ -21,6 +21,8 @@ struct ExecutableRangeInfo {
+   uint64_t Base;
+   uint64_t Size;
+   bool Writable;
++  // The range is rewritten so often that it isn't write-protected. Its code needs to be validated as it runs.
++  bool ValidateCode {};
+ };
+ 
+ class SyscallHandler;
+diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
+index 155403d35..67cccfa1a 100644
+--- a/Source/Windows/Common/InvalidationTracker.cpp
++++ b/Source/Windows/Common/InvalidationTracker.cpp
+@@ -229,6 +229,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+     // IntervalsLock cannot be held during invalidation
+     {
+       std::scoped_lock Lock(CTX.GetCodeInvalidationMutex());
++      {
++        std::unique_lock IntervalLock(IntervalsLock);
++        const uint64_t Page = FaultAddress & FEXCore::Utils::FEX_PAGE_MASK;
++        if (auto* Entry = FindSMCFaults(Page)) {
++          Entry->Page = Page;
++          HasValidatedPages |= ++Entry->Count >= SMC_FAULTS_BEFORE_VALIDATION;
++        }
++      }
+ 
+       InvalidateIntervalInternalLocked(FaultAddress & FEXCore::Utils::FEX_PAGE_MASK, FEXCore::Utils::FEX_PAGE_SIZE);
+ 
+@@ -256,6 +264,9 @@ FEXCore::HLE::ExecutableRangeInfo InvalidationTracker::QueryExecutableRange(uint
+   }
+   const auto RWXResult = RWXIntervals.Query(Address);
+   if (RWXResult.Enclosed) {
++    if (HasValidatedPages) {
++      return {Address & FEXCore::Utils::FEX_PAGE_MASK, FEXCore::Utils::FEX_PAGE_SIZE, true, IsValidatedPage(Address)};
++    }
+     return {RWXResult.Interval.Offset, RWXResult.Interval.End - RWXResult.Interval.Offset, true};
+   } else if (RWXResult.Size && RWXResult.Size < XResult.Size) {
+     return {XResult.Interval.Offset, RWXResult.Interval.Offset - XResult.Interval.Offset, false};
+@@ -349,6 +360,9 @@ bool InvalidationTracker::ProtectRWXIntervalsInternal(uint64_t Address, uint64_t
+   bool HitRWXInterval = false;
+   do {
+     const auto Query = RWXIntervals.Query(Address);
++    if (Query.Enclosed && !ForWriteLocked && Size == FEXCore::Utils::FEX_PAGE_SIZE && IsValidatedPage(Address)) {
++      return false;
++    }
+     if (Query.Enclosed) {
+       if (!HitRWXInterval) {
+         if (ForWriteLocked) {
+diff --git a/Source/Windows/Common/InvalidationTracker.h b/Source/Windows/Common/InvalidationTracker.h
+index d2a80bcaa..d1a3d7aca 100644
+--- a/Source/Windows/Common/InvalidationTracker.h
++++ b/Source/Windows/Common/InvalidationTracker.h
+@@ -2,6 +2,7 @@
+ #pragma once
+ 
+ #include <FEXCore/Utils/IntervalList.h>
++#include <FEXCore/Utils/TypeDefines.h>
+ #include <FEXCore/HLE/SyscallHandler.h>
+ #include <mutex>
+ #include <shared_mutex>
+@@ -67,6 +68,33 @@ private:
+   bool DEPDisabled {false};                             // Protected by IntervalsLock
+   FEXCore::IntervalList<uint64_t> DEPPromotedIntervals; // Protected by IntervalsLock
+ 
++  // Pages that were written to this many times after code on them ran are left writable, their code validates itself instead.
++  static constexpr uint32_t SMC_FAULTS_BEFORE_VALIDATION = 16;
++  bool IsValidatedPage(uint64_t Address) const {
++    if (!HasValidatedPages) {
++      return false;
++    }
++    const auto* Entry = const_cast<InvalidationTracker*>(this)->FindSMCFaults(Address & FEXCore::Utils::FEX_PAGE_MASK);
++    return Entry && Entry->Page && Entry->Count >= SMC_FAULTS_BEFORE_VALIDATION;
++  }
++
++  // A fixed table, as nothing can be allocated while handling a fault. Pages that don't fit are handled the regular way.
++  struct SMCFaultCount {
++    uint64_t Page;
++    uint32_t Count;
++  };
++  SMCFaultCount* FindSMCFaults(uint64_t Page) {
++    for (size_t i = 0; i < 16; i++) {
++      auto& Entry = SMCFaults[((Page >> 12) + i) % std::size(SMCFaults)];
++      if (Entry.Page == Page || !Entry.Page) {
++        return &Entry;
++      }
++    }
++    return nullptr;
++  }
++  SMCFaultCount SMCFaults[4096] {}; // Protected by IntervalsLock
++  bool HasValidatedPages {false};   // Protected by IntervalsLock
++
+   bool MonoBackpatcherDetectionPending {false};
+   uint64_t MonoBase {0};
+   uint64_t MonoEnd {0};

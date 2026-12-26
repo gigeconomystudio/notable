@@ -53,8 +53,8 @@ USB audio interface without dropouts. Longer sessions and recording have not bee
 
 - **ARM64 runs Live through x86 emulation**, so expect it to handle fewer tracks and effects than
   the Mac version on the same computer. On the M1 MacBook Air, Live's 15-track demo song brings the
-  processor meter to about 90%, with 2 or 3 dropouts of up to half a second each time it plays; the
-  cause is not known yet. A 4-track template stays around 26% and played cleanly.
+  processor meter to about 90%. It mostly plays without dropouts, but a short one can still happen when
+  other programs are busy. A 4-track template stays around 26% and played cleanly.
 - **Cannot be installed next to the Notable note-taking app** (`notable-bin`), which uses the same
   command name.
 - **Learn View and the Splice panel** can stay blank: the embedded browser's GPU process crashes.
