@@ -78,4 +78,8 @@ if [ -n "$arm64" ] && [ "${NOTABLE_FAST_CORES:-yes}" != no ]; then
     sort -k2,2nr | awk 'NR == 1 {max = $2} $2 == max {n++; list = list sep $1; sep = ","} END {if (n >= 4 && n < NR) print list}')"
   [ -z "$fast" ] || ! taskset -c "$fast" true 2>/dev/null || run=(taskset -c "$fast")
 fi
+# Raise the priority of Live's sound threads while it runs, see arm64/sound-priority.
+if [ -n "$arm64" ] && [ "${NOTABLE_SOUND_PRIORITY:-yes}" != no ] && [ -x "$WINE_ROOT/bin/sound-priority" ]; then
+  "$WINE_ROOT/bin/sound-priority" "$WINEPREFIX" </dev/null >/dev/null 2>&1 &
+fi
 exec ${run[@]+"${run[@]}"} "$wine" "./$(basename -- "$exe")" "${args[@]}"

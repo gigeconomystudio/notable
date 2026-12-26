@@ -14,7 +14,7 @@ die() { echo "build-asio: $*" >&2; exit 1; }
 
 # makepkg unpacks the source again for every build, so look at the source itself.
 if ! grep -q 'notable-setup' "$src/src/asio.c"; then
-  for p in "$here/asio-settings.patch" "$here/asio-recovery.patch"; do
+  for p in "$here/asio-settings.patch" "$here/asio-recovery.patch" "$here/asio-thread-name.patch"; do
     patch -d "$src" -Np1 -F0 --no-backup-if-mismatch -i "$p" || die "$(basename "$p") did not apply"
   done
 fi

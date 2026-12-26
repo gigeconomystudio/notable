@@ -1,0 +1,20 @@
+PipeASIO: name the thread that calls Live, so that sound-priority can find it.
+
+--- a/src/unixlib/audio_unix.c
++++ b/src/unixlib/audio_unix.c
+@@ -33,6 +33,7 @@
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <string.h>
++#include <sys/prctl.h>
+ #include <sys/stat.h>
+ #include <time.h>
+ 
+@@ -887,6 +888,7 @@
+     if (!cc->rt_raised)
+     {
+         cc->rt_raised      = true; /* one attempt per pump-thread lifetime */
++        prctl(PR_SET_NAME, "pipeasio"); /* sound-priority looks for this name */
+         bool      realtime = cc->want_realtime;
+         const int env      = pipeasio_rt_env_override();
+         if (env != PIPEASIO_RT_ENV_UNSET)

@@ -19,7 +19,8 @@ arm64/wininet-async-read.patch
 arm64/fex-code-buffer.patch
   Modifies FEX, https://github.com/FEX-Emu/FEX, MIT. Written for this project.
 
-arm64/asio-settings.patch, arm64/asio-recovery.patch
+arm64/asio-settings.patch, arm64/asio-recovery.patch,
+arm64/asio-thread-name.patch
   Modify PipeASIO, https://github.com/M0n7y5/pipeasio, GPL-3.0-or-later, and
   have the same license. Written for this project.
 
@@ -38,7 +39,7 @@ rebuilt from its FEX source plus fex-code-buffer.patch. FEX's license is install
 in /usr/share/licenses/notable/fex. It also contains the
 sound driver PipeASIO by M0n7y5 and contributors (pipeasio64.dll and
 pipeasio64.so), GPL-3.0-or-later, built from its source plus
-the two patches above. Its license is installed in
+the three patches above. Its license is installed in
 /usr/share/licenses/notable/pipeasio. GE-Proton is based on Valve's Proton
 and includes many projects under their own licenses; the package installs
 GE-Proton's license files in /usr/share/licenses/notable/proton.
