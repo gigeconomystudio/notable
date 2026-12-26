@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Give Live's sound threads a higher priority while Live runs. The launcher starts this in the background.
+# Usage: sound-priority WINE_FOLDER
+#
+# Live asks Windows for it, but Wine may not raise priorities under the usual Linux limits. RealtimeKit, which
+# PipeWire uses too, may do so for the user's own programs. Real-time priority made the sound worse.
+set -u
+[ $# -eq 1 ] || { sed -n '2,3s/^# //p' "$0"; exit 2; }
+command -v busctl >/dev/null || exit 0
+level=-11
+raise() {
+  busctl --timeout=5 call org.freedesktop.RealtimeKit1 /org/freedesktop/RealtimeKit1 org.freedesktop.RealtimeKit1 \
+    MakeThreadHighPriorityWithPID tti -- "$1" "$2" "$level" >/dev/null 2>&1
+}
+waited=0
+while :; do
+  found=""
+  for pid in $(pgrep -u "$(id -u)" -f 'Ableton Live .*\.exe'); do
+    grep -qzxF -e "WINEPREFIX=$1" -e "WINEPREFIX=$1/" "/proc/$pid/environ" 2>/dev/null || continue
+    found=1
+    for task in "/proc/$pid/task"/*; do
+      read -r name 2>/dev/null <"$task/comm" || continue
+      case "$name" in AudioCalc|pipeasio) ;; *) continue ;; esac
+      # Field 19 of stat is the nice value. The name in field 2 has no spaces here.
+      read -r -a stat 2>/dev/null <"$task/stat" || continue
+      [ "${stat[18]}" -le "$level" ] || raise "$pid" "${task##*/}"
+    done
+  done
+  if [ -n "$found" ]; then waited=-1
+  elif [ "$waited" -lt 0 ] || [ $((waited += 1)) -gt 60 ]; then exit 0  # Live was closed, or never started
+  fi
+  sleep 2
+done
