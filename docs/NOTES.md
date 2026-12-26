@@ -112,8 +112,17 @@ The builds took turns, with a fresh start of Live for each play of the demo song
 In that one play all of Live's sound threads were waiting for a processor core much longer than usual, so
 something else on the computer was probably busy. That can still interrupt a set this heavy.
 
-With the finished packages there were no dropouts: 4 plays on GE-Proton 11-19 (11.23-6), 6 on GE-Proton
-11-20 (11.23-7).
+Short runs of the finished packages had no dropouts: 4 plays on GE-Proton 11-19 (11.23-6), 6 on GE-Proton
+11-20 (11.23-7). Then 11.23-7 played the song 138 times in a row, almost six hours, without restarting Live:
+129 plays had no dropout, 9 had 10 in total (40 to 520 ms). Two came right after the start, the others all
+near 58, 120 or 127 s in the song. None was within a minute of one of the 31 times the buffer was replaced.
+
+**Memory.** In that run Live grew by about 140 MB an hour, not counting the buffers. FEX never frees the
+table of links between blocks (about 25 MB) that belongs to each buffer. Since 11.23-8 the patch frees it:
+50 plays with 23 replacements stayed level. Old buffers can still stay in memory, as a thread only moves on
+to the new one when it next translates something. After six hours two old ones of 512 MB were left. A 256 MB
+buffer did not help: three old ones were left after an hour and a half, and 2 of the 7 dropouts in 50 plays
+came within 4 s of a replacement.
 
 **Smaller buffers.** Live's own test tone, 11 seconds per size, on a silent virtual output:
 
