@@ -77,8 +77,8 @@ protection may refuse to run. An empty white window can stay behind the installe
   buffers in Live's audio settings help: see [the measurements](docs/NOTES.md#arm64).
 - **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
   with one command.
-- **Lists do not work on Sway:** Live's drop-down lists, such as "MIDI To", ignore the mouse there. On
-  Omarchy they work.
+- **Sway on x86_64:** Live's drop-down lists, such as "MIDI To", may ignore the mouse there. On ARM64 this is
+  fixed.
 - **Not tested yet:** control surfaces, most plug-ins, Max for Live, Push, other Live editions, AMD and
   Intel graphics, other desktops.
 

@@ -1,0 +1,37 @@
+winex11: let Live's drop-down lists place themselves on Sway
+
+Live activates its lists, so Wine leaves them to the window manager. Sway puts them in the middle of the
+screen, and tells Wine so, while the list is still drawn below its button: the mouse then misses it. On Sway,
+show frameless windows with WS_EX_NOACTIVATE without the window manager. Other desktops are not changed.
+
+Against the Wine tree of GE-Proton11-20, after GE's own patches and other-process-window.patch.
+
+--- i/dlls/winex11.drv/window.c
++++ w/dlls/winex11.drv/window.c
+@@ -490,6 +490,18 @@
+ }
+ 
+ 
++/* Sway puts every new window that it manages in the middle of the screen. The program's drop-down lists then
++ * appear there or, if they were visible already, are thought to be there, and miss the mouse. */
++static BOOL is_list_on_sway( DWORD style, DWORD ex_style )
++{
++    static int sway = -1;
++
++    if (sway == -1) sway = getenv( "SWAYSOCK" ) != NULL;
++    return sway && (style & WS_POPUP) && !(style & (WS_CAPTION | WS_SYSMENU | WS_THICKFRAME)) &&
++           (ex_style & WS_EX_NOACTIVATE) && !(ex_style & WS_EX_APPWINDOW);
++}
++
++
+ /***********************************************************************
+  *		is_window_managed
+  *
+@@ -504,6 +516,7 @@
+     /* child windows are not managed */
+     style = NtUserGetWindowLongW( hwnd, GWL_STYLE );
+     if ((style & (WS_CHILD|WS_POPUP)) == WS_CHILD) return FALSE;
++    if (!fullscreen && is_list_on_sway( style, NtUserGetWindowLongW( hwnd, GWL_EXSTYLE ))) return FALSE;
+     /* activated windows are managed */
+     if (!(swp_flags & (SWP_NOACTIVATE|SWP_HIDEWINDOW))) return TRUE;
+     if (hwnd == get_active_window()) return TRUE;
