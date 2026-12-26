@@ -88,7 +88,8 @@ in the Wine folder when the package has a new version. Results at 44.1 kHz with 
 - Priority of Live's sound threads, same song (package 11.23-14 raises it). Live asks Windows for a high priority,
   but Wine may not grant it under the usual Linux limits. `arm64/sound-priority` asks RealtimeKit instead, while
   Live runs. Gaps per play at 512: 32 and 33 with normal priority, 19 to 22 with nice -11, 49 and 50 with real-time
-  priority. At 1024, 8 plays each: 7 gaps in total with normal priority, 3 with nice -11, too few to be sure.
+  priority. The first play after a start has more,
+  34 in the finished package. At 1024: 7 gaps in 8 plays with normal priority, 6 in 10 with nice -11, too few to be sure.
   Moving Live's other threads to the slow cores gave 815 gaps in one play. The computer was in performance mode.
 - `asio-recovery.patch` fixes a missed wake-up in PipeASIO. Without it, one late buffer could silence Live for up to
   2 seconds: 14 long dropouts in the first 62 seconds of the song at 512 samples, none with the patch.
