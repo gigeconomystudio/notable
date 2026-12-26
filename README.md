@@ -6,6 +6,13 @@ The name is an anagram of Ableton. It has nothing to do with the note-taking app
 
 It runs on x86_64 computers and on ARM64 ones such as Apple M1 Macs.
 
+![Ableton Live's Arrangement View in a window on the Omarchy desktop, playing a song](docs/images/live-arrangement.webp)
+
+![Live's Session View in the same window, playing](docs/images/live-session.webp)
+
+*Live 12 Intro playing its included demo song, on an M1 MacBook Air. This copy isn't authorized, which is
+why the orange bar says saving is off.*
+
 It is a package with three parts: Wine with the fixes that Live needs, a setup command that installs
 Live from the zip you download from Ableton, and a launcher for the app menu.
 
