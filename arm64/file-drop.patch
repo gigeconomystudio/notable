@@ -6,7 +6,7 @@ still said "no", although the window had accepted, and a reply could stay unsent
 The user32 part is patch 0101 of ableton-linux (https://github.com/shibco/ableton-linux, LGPL-2.1),
 which includes a fix from upstream Wine commit 8ca473d0. The winex11 part is from their patch 0034.
 
-Against the Wine tree of GE-Proton11-19, after GE's own patches.
+Against the Wine tree of GE-Proton11-20, after GE's own patches.
 
 diff --git i/dlls/user32/clipboard.c w/dlls/user32/clipboard.c
 index f2b6ac9..c111a96 100644

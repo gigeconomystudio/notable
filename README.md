@@ -115,12 +115,12 @@ window 4 px taller and starts another pass, without end
 11.23, rebuilds one library with that height corrected, and installs the result in
 `/opt/notable`. Your system Wine is not changed.
 
-On ARM64 the package takes [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) 11-19
+On ARM64 the package takes [GE-Proton](https://github.com/GloriousEggroll/proton-ge-custom) 11-20
 instead, which includes the x86 emulator. It gets the same menu bar fix, two Windows functions that
-Ableton's installer uses to ask whether x64 programs can run, and a fix for dropping files from other
-programs, which Wine often refused. Apple computers use 16K memory
-pages where x86 programs expect 4K, so there the launcher also needs Omarchy's `userpages` command
-(package `aurora-userpages`).
+Ableton's installer uses to ask whether x64 programs can run, a fix for dropping files from other
+programs, which Wine often refused, and a change to the emulator that stops sound dropouts in large
+sets. Apple computers use 16K memory pages where x86 programs expect 4K, so there the launcher also
+needs Omarchy's `userpages` command (package `aurora-userpages`).
 
 Measurements and the other fixes are in [docs/NOTES.md](docs/NOTES.md).
 

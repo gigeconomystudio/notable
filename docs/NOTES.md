@@ -112,6 +112,9 @@ The builds took turns, with a fresh start of Live for each play of the demo song
 In that one play all of Live's sound threads were waiting for a processor core much longer than usual, so
 something else on the computer was probably busy. That can still interrupt a set this heavy.
 
+With the finished packages there were no dropouts: 4 plays on GE-Proton 11-19 (11.23-6), 6 on GE-Proton
+11-20 (11.23-7).
+
 **Smaller buffers.** Live's own test tone, 11 seconds per size, on a silent virtual output:
 
 | Output buffer | Glitches |
