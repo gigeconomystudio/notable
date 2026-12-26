@@ -2,12 +2,12 @@
 #
 # x86_64: Arch's own Wine build with one library (win32u.so) rebuilt from the matching
 # source plus menu-bar-height.patch.
-# aarch64: GE-Proton with that library, six more and the FEX emulator rebuilt; see
+# aarch64: GE-Proton with that library, seven more and the FEX emulator rebuilt; see
 # arm64/build-libs and arm64/build-fex.
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=10
+pkgrel=11
 _archrel=1
 _ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
@@ -60,7 +60,7 @@ for _l in "${_fexlibs[@]}"; do
   source_aarch64+=("fex-${_n,,}-${_l##*/}.tar.gz::$_github/${_l%/*}/archive/${_l##*/}.tar.gz")
 done
 sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
-            'b5209b31a3fa2fb9a31d1d1ec54c39df5d5f66bfe13978044f35e40acd328497'
+            '517e520250dc92366b79451261072a3bdf98cc4c5f3326da36c04ff8aea10346'
             'b49fd272be830af35e91f64f740560dbe2f6adcccdd053b04ef8f63472f34d5a'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
