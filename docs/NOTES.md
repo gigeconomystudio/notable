@@ -81,7 +81,8 @@ in the Wine folder when the package has a new version. Results at 44.1 kHz with 
 - Overall latency shown by Live: 46.4 ms at 1024 samples, 23.2 ms at 512, 2.9 ms at 64. DirectSound: 279 ms at its default.
 - Live's test tone in an empty set, 10 seconds each: no glitches at 1024, 512 and 256, 1 at 128, 2 at 64.
   DirectSound had 119 at 256.
-- Demo song, 149 seconds, gaps in the recorded sound: none at 1024 (2 plays), 33 of 12 ms at 512, 398 of 6 ms at 256. A gap is
+- Demo song, 149 seconds, gaps in the recorded sound: 33 of 12 ms at 512, 398 of 6 ms at 256. At 1024, 19 plays in
+  one 48-minute session: 10 without a gap, 5 with one or two of 23 ms, 4 with a dropout of 46 to 70 ms. A gap is
   one buffer that Live finished too late. DirectSound at 512, last play of a 48-minute session: 25 of up to 5 ms and
   one of 475 ms.
 - `asio-recovery.patch` fixes a missed wake-up in PipeASIO. Without it, one late buffer could silence Live for up to
