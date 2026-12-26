@@ -1,0 +1,20 @@
+PipeASIO: recover from a late buffer at once.
+
+After Live has filled a buffer, its thread waits for cycle_complete. If the buffer was late, PipeWire starts the
+next cycle immediately and clears cycle_complete again before Live's thread has woken up. That thread then kept
+waiting, every following cycle ran into its time limit and was late too, and Live was silent for up to 2 seconds.
+
+--- a/src/unixlib/audio_unix.c
++++ b/src/unixlib/audio_unix.c
+@@ -939,7 +939,10 @@
+         cc->reply_ready = true;
+         pthread_cond_broadcast(&cc->done);
+         if (cc->evt.kind == PAU_CB_BUFFER_SWITCH)
+-            while (!cc->cycle_complete && !cc->shutdown)
++            /* A late producer can start the next cycle, which clears
++             * cycle_complete, before this thread has woken up.  A newer seq
++             * means the same as cycle_complete: this cycle is over. */
++            while (!cc->cycle_complete && p->seq == cc->seq && !cc->shutdown)
+                 pthread_cond_wait(&cc->done, &cc->mutex);
+     }
+     pthread_mutex_unlock(&cc->mutex);
