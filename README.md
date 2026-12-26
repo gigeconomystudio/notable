@@ -57,7 +57,9 @@ USB audio interface without dropouts. Longer sessions and recording have not bee
   other programs are busy. A 4-track template stays around 26% and played cleanly.
 - **Cannot be installed next to the Notable note-taking app** (`notable-bin`), which uses the same
   command name.
-- **Learn View and the Splice panel** can stay blank: the embedded browser's GPU process crashes.
+- **Learn View** needs one more command on ARM64: `notable-setup --learn-view` adds Microsoft's WebView2
+  browser (about 1.2 GB). On x86_64 the panel can stay blank, because that browser's GPU process crashes.
+  The Splice panel uses the same browser and has not been tested.
 - **No ASIO driver yet.** Live uses DirectSound, and reported 279 ms of latency at the default
   buffer size. That is fine for arranging, but too slow for playing a keyboard or monitoring. Smaller
   buffers in Live's audio settings help: see [the measurements](docs/NOTES.md#arm64).
