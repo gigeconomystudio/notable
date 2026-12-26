@@ -55,10 +55,10 @@ USB audio interface without dropouts. With simulated devices these work there to
 
 ## Plug-ins
 
-Run a plug-in's Windows installer with `notable-setup --plug-in INSTALLER.exe`. Then turn on **Settings >
-Plug-Ins > Use VST3 Plug-In System Folders** in Live. Only Surge XT has been tested so far, on ARM64.
-Plug-ins with their own copy protection may refuse to run. An empty white window can stay behind the
-installer until it finishes.
+Run a plug-in's Windows installer (`.exe` or `.msi`) with `notable-setup --plug-in INSTALLER`. If the
+installer opens a program at the end, close it. Then turn on **Settings > Plug-Ins > Use VST3 Plug-In System
+Folders** in Live. Only Surge XT and JackTrip have been tested so far, on ARM64. Plug-ins with their own copy
+protection may refuse to run. An empty white window can stay behind the installer until it finishes.
 
 ## Known gaps
 

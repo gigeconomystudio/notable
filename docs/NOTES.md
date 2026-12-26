@@ -173,6 +173,9 @@ yet checked on a real audio interface.
 **Plug-ins.** Surge XT 1.3.4 (VST3, x64) runs in Live. Its installer stopped at first, because it accepts
 only x64 computers. `notable-setup --plug-in` sets `NOTABLE_REPORT_X64` for the installer, and
 `arm64/installer-machine.patch` makes Wine's `IsWow64Process2` then answer x64. It finished in 22 seconds.
+The effect in JackTrip 3.0.1 loads as well; it came as an `.msi` file.
+
+With Splice showing, Live ignored the first click after its welcome window closed. The next one worked.
 
 **Dropping a file** from another program into Live's arrangement made a new track with the clip.
 
