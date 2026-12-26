@@ -1,0 +1,24 @@
+kernelbase: let IsWow64Process2 report an x64 computer when NOTABLE_REPORT_X64 is set
+
+Many plug-in installers (Inno Setup with "ArchitecturesAllowed=x64", for example) refuse to run on an
+ARM64 computer, although the x64 plug-in works there. notable-setup --plug-in sets the variable for
+the installer only.
+
+Against the Wine tree of GE-Proton11-20, after GE's own patches.
+
+--- i/dlls/kernelbase/process.c
++++ w/dlls/kernelbase/process.c
+@@ -1322,7 +1322,12 @@
+  */
+ BOOL WINAPI DECLSPEC_HOTPATCH IsWow64Process2( HANDLE process, USHORT *machine, USHORT *native_machine )
+ {
+-    return set_ntstatus( RtlWow64GetProcessMachines( process, machine, native_machine ));
++    if (!set_ntstatus( RtlWow64GetProcessMachines( process, machine, native_machine ))) return FALSE;
++    /* notable-setup --plug-in sets this for installers that accept nothing but an x64 computer */
++    if (native_machine && *native_machine == IMAGE_FILE_MACHINE_ARM64 &&
++        GetEnvironmentVariableW( L"NOTABLE_REPORT_X64", NULL, 0 ))
++        *native_machine = IMAGE_FILE_MACHINE_AMD64;
++    return TRUE;
+ }
+ 
+ 

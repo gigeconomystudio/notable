@@ -148,6 +148,19 @@ With the fixes all 22 lessons opened and played. Ableton puts Microsoft's instal
 Live reports 46 ms overall with input and output at 1024 samples, and 35 ms with the output at 512. Not
 yet checked on a real audio interface.
 
+**MIDI and recording**, tested with a simulated ALSA keyboard and a silent virtual sound output:
+
+- From a key to the sound of one of Live's instruments: 52 to 59 ms, median 55 ms, with the output at 512
+  samples. All 12 notes sounded.
+- From the keyboard through a MIDI track to another device: 7 to 11 ms. All 13 notes and both controls arrived.
+- A 36-second recording of a 440 Hz tone had the exact level and no gaps or clicks.
+- Eight notes recorded into a clip and played back.
+- A knob (CC 74) mapped to a track's volume moved the fader over its whole range.
+
+**Plug-ins.** Surge XT 1.3.4 (VST3, x64) runs in Live. Its installer stopped at first, because it accepts
+only x64 computers. `notable-setup --plug-in` sets `NOTABLE_REPORT_X64` for the installer, and
+`arm64/installer-machine.patch` makes Wine's `IsWow64Process2` then answer x64. It finished in 22 seconds.
+
 **Dropping a file** from another program into Live's arrangement made a new track with the clip.
 
 On the first start after "Authorize later", or after signing in, Live sets up its library for about three
