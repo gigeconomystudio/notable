@@ -1,0 +1,29 @@
+winex11: give the keyboard back to a window after one of its drop-down lists had it
+
+A click on an entry of a list in Live gives the list the X focus. When the list closed, no window had it, and
+the settings window did not react to keys any more, not even to Escape.
+
+--- a/dlls/winex11.drv/event.c
++++ b/dlls/winex11.drv/event.c
+@@ -1582,6 +1582,21 @@
+             set_input_focus( data );
+             flush = TRUE;
+         }
++        else if (!is_virtual_desktop() && get_net_active_window( data->display ) == data->whole_window)
++        {
++            Window focus;
++            int revert;
++
++            /* A window that the window manager doesn't know, such as a drop-down list, may have taken the X focus.
++             * The window manager thinks that this window is active all the time, so it won't give the focus back. */
++            XGetInputFocus( data->display, &focus, &revert );
++            if (focus != data->whole_window)
++            {
++                TRACE( "window %p/%lx is active but the X focus is on %lx, taking it\n", hwnd, data->whole_window, focus );
++                set_input_focus( data );
++                flush = TRUE;
++            }
++        }
+         release_win_data( data );
+     }
+ 

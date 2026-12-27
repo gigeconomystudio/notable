@@ -13,7 +13,8 @@ menu-bar-height.patch
   contributors, https://github.com/shibco/ableton-linux, LGPL-2.1.
 
 arm64/machine-type-attributes.patch, arm64/arm64ec-clang.patch,
-arm64/wininet-async-read.patch, arm64/midi-hotplug.patch
+arm64/wininet-async-read.patch, arm64/midi-hotplug.patch,
+arm64/list-keyboard.patch
   Modify Wine, LGPL-2.1-or-later. Written for this project.
 
 arm64/fex-code-buffer.patch

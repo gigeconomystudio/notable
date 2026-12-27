@@ -206,8 +206,13 @@ yet checked on a real audio interface.
   unplugged stayed dead until Live was restarted. With `arm64/midi-hotplug.patch` Wine watches ALSA for new ports and
   sends Windows' message about a new audio device, for which Live looks at the MIDI devices again. A new device
   appears in Live's settings after about a second. One that comes back is connected by name, also when it gets
-  another address, and Live sets its lights and displays again. Tested with a simulated controller. A device that is
-  unplugged stays in Live's list.
+  another address, and Live sets its lights and displays again. Tested with a simulated controller, and an Arturia
+  KeyStep that was plugged in while Live ran was listed. A device that is unplugged stays in Live's list.
+- For a new device Live closes and opens all its MIDI inputs. Package 11.23-17 had two faults there: a note that was
+  held at that moment sounded forever, because Live does not take its end any more, and Live could crash when a note
+  arrived just after an input was closed (once in 45 times with 400 notes a second). Since 11.23-18 Wine ends the
+  held notes, with the same note once more at the lowest velocity a second later, and sends nothing from a closed
+  input: 150 times without a crash.
 
 **Plug-ins.** Surge XT 1.3.4 (VST3, x64) runs in Live. Its installer stopped at first, because it accepts
 only x64 computers. `notable-setup --plug-in` sets `NOTABLE_REPORT_X64` for the installer, and
@@ -220,6 +225,10 @@ With Splice showing, Live ignored the first click after its welcome window close
 
 On the first start after "Authorize later", or after signing in, Live sets up its library for about three
 minutes. It ignores clicks until that is done.
+
+**Keyboard after a drop-down list.** After choosing an entry with the mouse, for example in the settings, no window
+had the keyboard: the desktop gave it to the list, and nobody gave it back. `arm64/list-keyboard.patch` does that.
+Tested on Hyprland and Sway with arrows, Enter, Escape and the space bar.
 
 **Drop-down lists on Sway** ignored the mouse: Sway told Wine that they were in the middle of the screen. Since
 11.23-12 they place themselves (`arm64/lists-on-sway.patch`, used only when `SWAYSOCK` is set). Two lists then

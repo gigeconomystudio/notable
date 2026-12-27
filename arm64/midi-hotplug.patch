@@ -1,6 +1,9 @@
 winmm, mmdevapi, winealsa: notice MIDI devices that are plugged in while a program runs, and connect
 devices again that were unplugged.
 
+Live then closes and opens its MIDI devices. So a device sends nothing more once it is closed, and notes
+that were held at that moment are ended.
+
 --- a/dlls/mmdevapi/Makefile.in
 +++ b/dlls/mmdevapi/Makefile.in
 @@ -1,6 +1,6 @@
@@ -121,8 +124,13 @@ devices again that were unplugged.
      BOOL send_notify;
 --- a/dlls/winealsa.drv/alsamidi.c
 +++ b/dlls/winealsa.drv/alsamidi.c
-@@ -76,12 +76,16 @@
+@@ -74,14 +74,21 @@
+     snd_seq_t          *seq;
+     snd_seq_addr_t      addr;
      int                 port_in;
++    uint64_t            cut_time;     /* when the program closed the device with notes held, 0 if it did not */
++    BYTE                held[16][16]; /* bits of the notes that are held, per channel */
++    BYTE                cut[16][16];  /* the ones that were held when the program closed the device */
  };
  
 +#define CLIENT_NAME "WINE midi driver"
@@ -140,18 +148,105 @@ devices again that were unplugged.
  static snd_seq_t *midi_seq;
  static unsigned int seq_refs;
  static int port_in = -1;
-@@ -90,6 +94,10 @@
+@@ -90,10 +97,15 @@
  static int rec_cancel_pipe[2];
  static pthread_t rec_thread_id;
  
 +static snd_seq_t *watch_seq;
-+static int watch_cancel_pipe[2];
++static int watch_pipe[2];
 +static pthread_t watch_thread_id;
 +
  static pthread_mutex_t notify_mutex = PTHREAD_MUTEX_INITIALIZER;
  static pthread_cond_t notify_read_cond = PTHREAD_COND_INITIALIZER;
  static pthread_cond_t notify_write_cond = PTHREAD_COND_INITIALIZER;
-@@ -218,7 +226,7 @@
+ static BOOL notify_quit;
++static int notify_busy_src = -1; /* input device whose message the client is handling now */
+ #define NOTIFY_BUFFER_SIZE 64 + 1 /* + 1 for the sentinel */
+ static struct notify_context notify_buffer[NOTIFY_BUFFER_SIZE];
+ static struct notify_context *notify_read = notify_buffer, *notify_write = notify_buffer;
+@@ -144,6 +156,25 @@
+     notify->instance = src->midiDesc.dwInstance;
+ }
+ 
++/* Fill in the end of the first note in the list and remove it from there. Returns whether there was one. */
++static BOOL end_note(struct notify_context *notify, struct midi_src *src, BYTE (*notes)[16])
++{
++    unsigned int channel, note;
++
++    for (channel = 0; channel < 16; channel++)
++    {
++        for (note = 0; note < 128; note++)
++        {
++            BYTE bit = 1 << (note & 7);
++            if (!(__atomic_fetch_and(&notes[channel][note / 8], ~bit, __ATOMIC_RELAXED) & bit)) continue;
++            set_in_notify(notify, src, src - srcs, MIM_DATA, (note << 8) | MIDI_CMD_NOTE_OFF | channel,
++                          get_time_msec() - src->startTime);
++            return TRUE;
++        }
++    }
++    return FALSE;
++}
++
+ /*
+  * notify buffer: The notification ring buffer is implemented so that
+  * there is always at least one unused sentinel before the current
+@@ -203,6 +234,55 @@
+     pthread_mutex_unlock(&notify_mutex);
+ }
+ 
++/* Post a message from an input device, unless the program stopped the device. */
++static BOOL notify_post_input(struct notify_context *notify, struct midi_src *src)
++{
++    BOOL ret = FALSE;
++
++    pthread_mutex_lock(&notify_mutex);
++    while (src->state == 1 && notify_buffer_full())
++        pthread_cond_wait(&notify_write_cond, &notify_mutex);
++    if (src->state == 1) ret = notify_buffer_add(notify);
++    pthread_cond_signal(&notify_read_cond);
++    pthread_mutex_unlock(&notify_mutex);
++    return ret;
++}
++
++static BOOL is_input_msg(const struct notify_context *notify, WORD dev_id)
++{
++    return notify->dev_id == dev_id && notify->msg >= MIM_OPEN && notify->msg <= MIM_LONGERROR;
++}
++
++/* After this the client gets no more messages from this device. A program may free what its callback
++ * uses as soon as the device is closed. */
++static void notify_finish_input(struct midi_src *src)
++{
++    WORD dev_id = src - srcs;
++    struct notify_context *pos;
++    struct timespec end;
++    BOOL pending;
++
++    clock_gettime(CLOCK_REALTIME, &end);
++    end.tv_nsec += 200000000;
++    if (end.tv_nsec >= 1000000000) { end.tv_sec++; end.tv_nsec -= 1000000000; }
++
++    pthread_mutex_lock(&notify_mutex);
++    if (src->state != -1) src->state = 0;
++    do
++    {
++        pending = notify_busy_src == dev_id;
++        for (pos = notify_read; pos != notify_write; pos = notify_buffer_next(pos))
++            if (is_input_msg(pos, dev_id)) pending = TRUE;
++    }
++    /* The callback may wait for the thread that closes the device, so do not wait forever. */
++    while (pending && !pthread_cond_timedwait(&notify_write_cond, &notify_mutex, &end));
++
++    if (pending)
++        for (pos = notify_read; pos != notify_write; pos = notify_buffer_next(pos))
++            if (is_input_msg(pos, dev_id) && pos->msg != MIM_LONGDATA) pos->send_notify = FALSE;
++    pthread_mutex_unlock(&notify_mutex);
++}
++
+ static snd_seq_t *seq_open(int *port_in_ret)
+ {
+     static int midi_warn;
+@@ -218,7 +298,7 @@
              seq_unlock();
              return NULL;
          }
@@ -160,7 +255,7 @@ devices again that were unplugged.
      }
      seq_refs++;
  
-@@ -283,10 +291,28 @@
+@@ -283,10 +363,28 @@
      return MOD_FMSYNTH;
  }
  
@@ -190,7 +285,7 @@ devices again that were unplugged.
      struct midi_dest *dest;
      struct midi_src *src;
  
-@@ -301,7 +327,7 @@
+@@ -301,7 +399,7 @@
          if (!type)
              return;
  
@@ -199,7 +294,7 @@ devices again that were unplugged.
          dest = dests + num_dests;
          memset( dest, 0, sizeof(*dest) );
          dest->addr = *snd_seq_port_info_get_addr(pinfo);
-@@ -320,19 +346,7 @@
+@@ -320,19 +418,7 @@
          dest->caps.wNotes       = 0;
          dest->caps.dwSupport    = 0;
  
@@ -220,7 +315,7 @@ devices again that were unplugged.
  
          dest->caps.wTechnology = alsa_to_win_device_type(type);
  
-@@ -363,7 +377,7 @@
+@@ -363,7 +449,7 @@
                dest->caps.wChannelMask, (unsigned)dest->caps.dwSupport,
                type);
  
@@ -229,7 +324,7 @@ devices again that were unplugged.
      }
      if (cap & SND_SEQ_PORT_CAP_READ) {
          TRACE("IN  (%d:%s:%s:%d:%s:%x)\n",snd_seq_client_info_get_client(cinfo),
-@@ -376,7 +390,7 @@
+@@ -376,7 +462,7 @@
          if (!type)
              return;
  
@@ -238,7 +333,7 @@ devices again that were unplugged.
          src = srcs + num_srcs;
          memset( src, 0, sizeof(*src) );
          src->addr = *snd_seq_port_info_get_addr(pinfo);
-@@ -391,27 +405,194 @@
+@@ -391,29 +477,256 @@
          src->caps.vDriverVersion = 0x001;
          src->caps.dwSupport = 0; /* mandatory with MIDIINCAPS */
  
@@ -367,22 +462,73 @@ devices again that were unplugged.
 +    return arrived;
 +}
 +
++/* Live closes and opens its devices when a new one is plugged in. It does not take the end of a note that began
++ * before that, so the note would sound forever. The same note once more, as soft as possible, ends it. */
++static void end_cut_notes(void)
++{
++    struct notify_context notes[32], on;
++    unsigned int i, count = 0;
++    struct midi_src *src;
++
++    for (src = srcs; src < srcs + num_srcs; src++)
++    {
++        if (!src->cut_time || src->state != 1) continue;
++        src->cut_time = 0;
++        while (count < ARRAY_SIZE(notes) && end_note(&notes[count], src, src->cut))
++        {
++            unsigned int channel = notes[count].param_1 & 0xf, note = notes[count].param_1 >> 8;
++
++            if (src->held[channel][note / 8] & (1 << (note & 7))) continue; /* played again by now */
++            on = notes[count++];
++            on.param_1 = (1 << 16) | (note << 8) | MIDI_CMD_NOTE_ON | channel;
++            notify_post_input(&on, src);
++        }
++    }
++    if (!count) return;
++    /* longer than a sound buffer, Live may miss a note without a length */
++    usleep(60000);
++    for (i = 0; i < count; i++)
++    {
++        unsigned int channel = notes[i].param_1 & 0xf, note = notes[i].param_1 >> 8;
++
++        src = srcs + notes[i].dev_id;
++        if (notes[i].device == src->midiDesc.hMidi && notify_post_input(&notes[i], src)) continue;
++        /* closed again meanwhile, so once more after the next start */
++        src->cut[channel][note / 8] |= 1 << (note & 7);
++        src->cut_time = get_time_msec();
+     }
+ }
+ 
 +static void *watch_thread_proc(void *arg)
 +{
 +    int num_fds = snd_seq_poll_descriptors_count(watch_seq, POLLIN) + 1;
 +    struct pollfd *pollfd = malloc(num_fds * sizeof(*pollfd));
 +    snd_seq_event_t *ev;
-+    int ret = 0;
++    int ret = 0, n;
++    BOOL cut_notes = FALSE;
++    char c;
 +
 +    /* Losing events is fine, any other error does not go away. */
 +    while (pollfd && (ret >= 0 || ret == -EAGAIN || ret == -ENOSPC))
 +    {
-+        pollfd[0].fd = watch_cancel_pipe[0];
++        pollfd[0].fd = watch_pipe[0];
 +        pollfd[0].events = POLLIN;
 +        snd_seq_poll_descriptors(watch_seq, pollfd + 1, num_fds - 1, POLLIN);
 +
-+        if (poll(pollfd, num_fds, -1) <= 0) continue;
-+        if (pollfd[0].revents) break;
++        /* The program needs a moment after it opened the devices. */
++        if ((n = poll(pollfd, num_fds, cut_notes ? 1000 : -1)) < 0) continue;
++        if (!n)
++        {
++            end_cut_notes();
++            cut_notes = FALSE;
++            continue;
++        }
++        if (pollfd[0].revents)
++        {
++            if (read(watch_pipe[0], &c, 1) != 1 || c == 'x') break;
++            cut_notes = TRUE;
++            continue;
++        }
 +
 +        do
 +        {
@@ -393,6 +539,15 @@ devices again that were unplugged.
 +                struct notify_context notify = { .send_notify = TRUE, .msg = MIDI_NOTIFY_DEVICE_ARRIVED,
 +                                                 .param_1 = ev->data.addr.client, .param_2 = ev->data.addr.port };
 +                notify_post(&notify);
++            }
++            else if (ev->type == SND_SEQ_EVENT_PORT_EXIT)
++            {
++                struct notify_context notify;
++                struct midi_src *src;
++
++                for (src = srcs; src < srcs + num_srcs; src++)
++                    if (src->addr.client == ev->data.addr.client && src->addr.port == ev->data.addr.port && src->state == 1)
++                        while (end_note(&notify, src, src->held)) notify_post_input(&notify, src);
 +            }
 +        } while (snd_seq_event_input_pending(watch_seq, 0) > 0);
 +    }
@@ -411,14 +566,14 @@ devices again that were unplugged.
 +    {
 +        watch_seq = NULL;
 +        return;
-     }
++    }
 +    snd_seq_set_client_name(watch_seq, CLIENT_NAME);
 +    port = snd_seq_create_simple_port(watch_seq, "WINE ALSA Device Watch",
 +                                      SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_NO_EXPORT,
 +                                      SND_SEQ_PORT_TYPE_APPLICATION);
 +    if (port >= 0 &&
 +        snd_seq_connect_from(watch_seq, port, SND_SEQ_CLIENT_SYSTEM, SND_SEQ_PORT_SYSTEM_ANNOUNCE) >= 0 &&
-+        !pipe(watch_cancel_pipe))
++        !pipe(watch_pipe))
 +        return;
 +
 +    WARN("New MIDI devices will not be noticed\n");
@@ -429,8 +584,8 @@ devices again that were unplugged.
 +static void watch_start(void)
 +{
 +    if (!watch_seq || !pthread_create(&watch_thread_id, NULL, watch_thread_proc, NULL)) return;
-+    close(watch_cancel_pipe[0]);
-+    close(watch_cancel_pipe[1]);
++    close(watch_pipe[0]);
++    close(watch_pipe[1]);
 +    snd_seq_close(watch_seq);
 +    watch_seq = NULL;
 +}
@@ -438,16 +593,18 @@ devices again that were unplugged.
 +static void watch_stop(void)
 +{
 +    if (!watch_seq) return;
-+    write(watch_cancel_pipe[1], "x", 1);
++    write(watch_pipe[1], "x", 1);
 +    pthread_join(watch_thread_id, NULL);
-+    close(watch_cancel_pipe[0]);
-+    close(watch_cancel_pipe[1]);
++    close(watch_pipe[0]);
++    close(watch_pipe[1]);
 +    snd_seq_close(watch_seq);
 +    watch_seq = NULL;
- }
- 
++}
++
  static UINT alsa_midi_init(void)
-@@ -434,6 +615,9 @@
+ {
+     static BOOL init_done;
+@@ -434,6 +747,9 @@
      cinfo = calloc( 1, snd_seq_client_info_sizeof() );
      pinfo = calloc( 1, snd_seq_port_info_sizeof() );
  
@@ -457,7 +614,7 @@ devices again that were unplugged.
      /* First, search for all internal midi devices */
      snd_seq_client_info_set_client(cinfo, -1);
      while (snd_seq_query_next_client(seq, cinfo) >= 0) {
-@@ -442,6 +626,7 @@
+@@ -442,6 +758,7 @@
          while (snd_seq_query_next_port(seq, pinfo) >= 0) {
              unsigned int cap = snd_seq_port_info_get_capability(pinfo);
              unsigned int type = snd_seq_port_info_get_type(pinfo);
@@ -465,7 +622,7 @@ devices again that were unplugged.
              if (!(type & SND_SEQ_PORT_TYPE_PORT))
                  port_add(cinfo, pinfo, cap, type);
          }
-@@ -455,6 +640,7 @@
+@@ -455,6 +772,7 @@
          while (snd_seq_query_next_port(seq, pinfo) >= 0) {
              unsigned int cap = snd_seq_port_info_get_capability(pinfo);
              unsigned int type = snd_seq_port_info_get_type(pinfo);
@@ -473,7 +630,7 @@ devices again that were unplugged.
              if (type & SND_SEQ_PORT_TYPE_PORT)
                  port_add(cinfo, pinfo, cap, type);
          }
-@@ -463,6 +649,8 @@
+@@ -463,6 +781,8 @@
      free( cinfo );
      free( pinfo );
  
@@ -482,7 +639,7 @@ devices again that were unplugged.
      TRACE("End\n");
  
      return NOERROR;
-@@ -470,6 +658,7 @@
+@@ -470,6 +790,7 @@
  
  NTSTATUS alsa_midi_release(void *args)
  {
@@ -490,7 +647,89 @@ devices again that were unplugged.
      /* stop the notify_wait thread */
      notify_post(NULL);
  
-@@ -1515,6 +1704,12 @@
+@@ -1045,10 +1366,21 @@
+         break;
+     }
+ 
++    if (ev->type == SND_SEQ_EVENT_NOTEON || ev->type == SND_SEQ_EVENT_NOTEOFF)
++    {
++        BYTE *held = &src->held[ev->data.control.channel & 15][(ev->data.note.note & 127) / 8];
++        BYTE bit = 1 << (ev->data.note.note & 7);
++
++        if (ev->type == SND_SEQ_EVENT_NOTEON && ev->data.note.velocity)
++            __atomic_fetch_or(held, bit, __ATOMIC_RELAXED);
++        else
++            __atomic_fetch_and(held, ~bit, __ATOMIC_RELAXED);
++    }
++
+     if (data != 0)
+     {
+         set_in_notify(&notify, src, src - srcs, MIM_DATA, data, current_time);
+-        notify_post(&notify);
++        notify_post_input(&notify, src);
+     }
+ }
+ 
+@@ -1172,6 +1504,11 @@
+     src->lpQueueHdr = NULL;
+     src->midiDesc = *desc;
+     src->state = 0;
++    if (!src->cut_time || get_time_msec() - src->cut_time > 2000)
++    {
++        memset(src->cut, 0, sizeof(src->cut));
++        src->cut_time = 0;
++    }
+     src->startTime = 0;
+     src->seq = midi_seq;
+     src->port_in = port_in;
+@@ -1206,6 +1543,7 @@
+ static UINT midi_in_close(WORD dev_id, struct notify_context *notify)
+ {
+     struct midi_src *src;
++    unsigned int i;
+ 
+     TRACE("(%04X);\n", dev_id);
+ 
+@@ -1228,6 +1566,15 @@
+         WARN("ooops !\n");
+         return MMSYSERR_ERROR;
+     }
++    notify_finish_input(src);
++    for (i = 0; i < sizeof(src->held); i++)
++    {
++        BYTE notes = __atomic_exchange_n((BYTE *)src->held + i, 0, __ATOMIC_RELAXED);
++        if (!notes) continue;
++        ((BYTE *)src->cut)[i] |= notes;
++        src->cut_time = get_time_msec();
++    }
++
+     if (--num_midi_in_started == 0)
+     {
+         TRACE("Stopping thread for midi-in\n");
+@@ -1338,6 +1685,7 @@
+ 
+     src->state = 1;
+     src->startTime = get_time_msec();
++    if (src->cut_time && watch_seq) write(watch_pipe[1], "n", 1);
+     return MMSYSERR_NOERROR;
+ }
+ 
+@@ -1503,6 +1851,8 @@
+     struct midi_notify_wait_params *params = args;
+ 
+     pthread_mutex_lock(&notify_mutex);
++    notify_busy_src = -1;
++    pthread_cond_broadcast(&notify_write_cond);
+ 
+     while (!notify_quit && notify_buffer_empty())
+         pthread_cond_wait(&notify_read_cond, &notify_mutex);
+@@ -1511,10 +1861,17 @@
+     if (!notify_quit)
+     {
+         notify_buffer_remove(params->notify);
+-        pthread_cond_signal(&notify_write_cond);
++        if (is_input_msg(params->notify, params->notify->dev_id)) notify_busy_src = params->notify->dev_id;
++        pthread_cond_broadcast(&notify_write_cond);
      }
      pthread_mutex_unlock(&notify_mutex);
  

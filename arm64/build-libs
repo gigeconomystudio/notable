@@ -47,7 +47,7 @@ EOF
     "$here/wininet-async-read.patch" "$here/../menu-bar-height.patch" \
     "$here/other-process-window.patch" "$here/web-font-names.patch" "$here/installer-machine.patch" \
     "$here/shared-libraries.patch" "$here/lists-on-sway.patch" \
-    "$here/midi-hotplug.patch"; do
+    "$here/midi-hotplug.patch" "$here/list-keyboard.patch"; do
     patch -d "$wine" -Np1 -F0 --no-backup-if-mismatch -i "$p" || die "$(basename "$p") did not apply"
   done
   (cd "$wine" && XDG_CACHE_HOME="$ge" dlls/winevulkan/make_vulkan -x vk.xml -X video.xml &&
