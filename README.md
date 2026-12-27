@@ -78,8 +78,8 @@ protection may refuse to run. An empty white window can stay behind the installe
   buffer size. Smaller buffers in Live's audio settings help. ARM64 has [an ASIO driver](#low-latency-sound-arm64).
 - **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
   with one command.
-- **MIDI devices:** connect a new device before you start Live; Live does not notice it later. On ARM64, a device
-  that was there at the start works again after you unplug it and plug it back in.
+- **MIDI devices on x86_64:** connect them before you start Live; Live does not notice them later. On ARM64 you can
+  plug them in at any time.
 - **Sway on x86_64:** Live's drop-down lists, such as "MIDI To", may ignore the mouse there. On ARM64 this is
   fixed.
 - **Not tested yet:** real control surfaces, most plug-ins, Max for Live, Push, other Live editions, AMD and

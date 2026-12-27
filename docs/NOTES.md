@@ -199,10 +199,12 @@ yet checked on a real audio interface.
 - A knob (CC 74) mapped to a track's volume moved the fader over its whole range.
 - Live's MackieControl script with a simulated controller: mute, track select, fader, play and stop work, and track
   names, fader positions and button lights come back.
-- A controller that was unplugged and plugged back in used to stay dead until Live was restarted, because Wine
-  looks for MIDI devices only once. With `arm64/midi-reconnect.patch` it is connected again by name, also when it
-  gets another address.
-- A device that was not there when Live started does not appear in its settings until Live is restarted.
+- Wine looks for MIDI devices only once, so a controller plugged in later did not exist for Live, and one that was
+  unplugged stayed dead until Live was restarted. With `arm64/midi-hotplug.patch` Wine watches ALSA for new ports and
+  sends Windows' message about a new audio device, for which Live looks at the MIDI devices again. A new device
+  appears in Live's settings after about a second. One that comes back is connected by name, also when it gets
+  another address, and Live sets its lights and displays again. Tested with a simulated controller. A device that is
+  unplugged stays in Live's list.
 
 **Plug-ins.** Surge XT 1.3.4 (VST3, x64) runs in Live. Its installer stopped at first, because it accepts
 only x64 computers. `notable-setup --plug-in` sets `NOTABLE_REPORT_X64` for the installer, and

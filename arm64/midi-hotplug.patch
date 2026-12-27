@@ -1,0 +1,581 @@
+winmm, mmdevapi, winealsa: notice MIDI devices that are plugged in while a program runs, and connect
+devices again that were unplugged.
+
+--- a/dlls/mmdevapi/Makefile.in
++++ b/dlls/mmdevapi/Makefile.in
+@@ -1,6 +1,6 @@
+ MODULE    = mmdevapi.dll
+ IMPORTS   = ole32 oleaut32 user32 advapi32 version setupapi sechost
+-DELAYIMPORTS = winmm
++DELAYIMPORTS = winmm rpcrt4
+ 
+ SOURCES = \
+ 	audiosessionmanager.c \
+@@ -9,5 +9,6 @@
+ 	devenum.c \
+ 	main.c \
+ 	mmdevapi_classes.idl \
++	plugplay.idl \
+ 	session.c \
+ 	spatialaudio.c
+--- a/dlls/mmdevapi/main.c
++++ b/dlls/mmdevapi/main.c
+@@ -43,6 +43,8 @@
+ #include "spatialaudioclient.h"
+ #include "mmddk.h"
+ 
++#include "wine/plugplay.h"
++
+ #include "mmdevapi_private.h"
+ #include "wine/asm.h"
+ #include "wine/debug.h"
+@@ -1098,6 +1100,60 @@
+                     notify->instance, notify->param_1, notify->param_2 );
+ }
+ 
++void __RPC_FAR * __RPC_USER MIDL_user_allocate( SIZE_T len )
++{
++    return HeapAlloc( GetProcessHeap(), 0, len );
++}
++
++void __RPC_USER MIDL_user_free( void __RPC_FAR *ptr )
++{
++    HeapFree( GetProcessHeap(), 0, ptr );
++}
++
++static LONG WINAPI rpc_filter( EXCEPTION_POINTERS *eptr )
++{
++    return I_RpcExceptionFilter( eptr->ExceptionRecord->ExceptionCode );
++}
++
++/* Tell the programs that asked for it that there is a new audio device, so that they look at the MIDI devices again. */
++static void CALLBACK send_device_arrival( TP_CALLBACK_INSTANCE *instance, void *context )
++{
++    static const GUID category_audio = {0x6994ad04, 0x93ef, 0x11d0, {0xa3, 0xcc, 0x00, 0xa0, 0xc9, 0x22, 0x31, 0x96}};
++    static const WCHAR name[] = L"\\\\?\\SWD#MMDEVAPI#MIDI#{6994ad04-93ef-11d0-a3cc-00a0c9223196}";
++    static WCHAR protseq[] = L"ncacn_np", endpoint[] = L"\\pipe\\wine_plugplay";
++    char buffer[offsetof( DEV_BROADCAST_DEVICEINTERFACE_W, dbcc_name[ARRAY_SIZE(name)] )] = {0};
++    DEV_BROADCAST_DEVICEINTERFACE_W *broadcast = (DEV_BROADCAST_DEVICEINTERFACE_W *)buffer;
++    static LONG lock;
++    RPC_WSTR binding;
++
++    /* One message at a time, the binding handle is shared. */
++    while (InterlockedCompareExchange( &lock, 1, 0 )) Sleep( 10 );
++
++    broadcast->dbcc_size = sizeof(buffer);
++    broadcast->dbcc_devicetype = DBT_DEVTYP_DEVICEINTERFACE;
++    broadcast->dbcc_classguid = category_audio;
++    memcpy( broadcast->dbcc_name, name, sizeof(name) );
++
++    if (!RpcStringBindingComposeW( NULL, protseq, NULL, endpoint, NULL, &binding ))
++    {
++        if (!RpcBindingFromStringBindingW( binding, &plugplay_binding_handle ))
++        {
++            __TRY
++            {
++                plugplay_send_event( L"", DBT_DEVICEARRIVAL, (BYTE *)buffer, sizeof(buffer) );
++            }
++            __EXCEPT(rpc_filter)
++            {
++                WARN( "Failed to send event, exception %#lx.\n", GetExceptionCode() );
++            }
++            __ENDTRY
++            RpcBindingFree( &plugplay_binding_handle );
++        }
++        RpcStringFreeW( &binding );
++    }
++    InterlockedExchange( &lock, 0 );
++}
++
+ static DWORD WINAPI notify_thread( void *p )
+ {
+     struct midi_notify_wait_params params;
+@@ -1112,7 +1168,10 @@
+     {
+         MIDI_CALL( midi_notify_wait, &params );
+         if (quit) break;
+-        if (notify.send_notify) notify_client(&notify);
++        if (!notify.send_notify) continue;
++        /* Not in this thread, notes must not wait for it. */
++        if (notify.msg == MIDI_NOTIFY_DEVICE_ARRIVED) TrySubmitThreadpoolCallback( send_device_arrival, NULL, NULL );
++        else notify_client( &notify );
+     }
+     return 0;
+ }
+--- a/dlls/mmdevapi/plugplay.idl
++++ b/dlls/mmdevapi/plugplay.idl
+@@ -0,0 +1,2 @@
++#pragma makedep client
++#include "wine/plugplay.idl"
+--- a/dlls/mmdevapi/unixlib.h
++++ b/dlls/mmdevapi/unixlib.h
+@@ -272,6 +272,9 @@
+     UINT *err;
+ };
+ 
++/* notify_context.msg: not for a client, a MIDI device was plugged in */
++#define MIDI_NOTIFY_DEVICE_ARRIVED 0xffff
++
+ struct notify_context
+ {
+     BOOL send_notify;
+--- a/dlls/winealsa.drv/alsamidi.c
++++ b/dlls/winealsa.drv/alsamidi.c
+@@ -76,12 +76,16 @@
+     int                 port_in;
+ };
+ 
++#define CLIENT_NAME "WINE midi driver"
++
+ static pthread_mutex_t seq_mutex = PTHREAD_MUTEX_INITIALIZER;
+ static pthread_mutex_t in_buffer_mutex = PTHREAD_MUTEX_INITIALIZER;
+ 
++/* The lists have a fixed place, because devices are added while others are in use. */
++#define MAX_MIDI_DEVICES 128
+ static unsigned int num_dests, num_srcs;
+-static struct midi_dest *dests;
+-static struct midi_src *srcs;
++static struct midi_dest dests[MAX_MIDI_DEVICES];
++static struct midi_src srcs[MAX_MIDI_DEVICES];
+ static snd_seq_t *midi_seq;
+ static unsigned int seq_refs;
+ static int port_in = -1;
+@@ -90,6 +94,10 @@
+ static int rec_cancel_pipe[2];
+ static pthread_t rec_thread_id;
+ 
++static snd_seq_t *watch_seq;
++static int watch_cancel_pipe[2];
++static pthread_t watch_thread_id;
++
+ static pthread_mutex_t notify_mutex = PTHREAD_MUTEX_INITIALIZER;
+ static pthread_cond_t notify_read_cond = PTHREAD_COND_INITIALIZER;
+ static pthread_cond_t notify_write_cond = PTHREAD_COND_INITIALIZER;
+@@ -218,7 +226,7 @@
+             seq_unlock();
+             return NULL;
+         }
+-        snd_seq_set_client_name(midi_seq, "WINE midi driver");
++        snd_seq_set_client_name(midi_seq, CLIENT_NAME);
+     }
+     seq_refs++;
+ 
+@@ -283,10 +291,28 @@
+     return MOD_FMSYNTH;
+ }
+ 
+-static void port_add(snd_seq_client_info_t* cinfo, snd_seq_port_info_t* pinfo, unsigned int cap, unsigned int type)
++static void get_port_name(snd_seq_client_info_t *cinfo, snd_seq_port_info_t *pinfo, WCHAR out[MAXPNAMELEN])
+ {
+     char name[MAXPNAMELEN];
+     unsigned int len;
++
++    /* Try to use both client and port names, if this is too long take the port name only.
++       In the second case the port name should be explicit enough due to its big size.
++    */
++    len = strlen(snd_seq_port_info_get_name(pinfo));
++    if ( (strlen(snd_seq_client_info_get_name(cinfo)) + len + 3) < sizeof(name) ) {
++        sprintf(name, "%s - %s", snd_seq_client_info_get_name(cinfo), snd_seq_port_info_get_name(pinfo));
++        len = strlen(name);
++    } else {
++        len = min(len, sizeof(name) - 1);
++        memcpy(name, snd_seq_port_info_get_name(pinfo), len);
++        name[len] = '\0';
++    }
++    ntdll_umbstowcs( name, len + 1, out, MAXPNAMELEN );
++}
++
++static void port_add(snd_seq_client_info_t* cinfo, snd_seq_port_info_t* pinfo, unsigned int cap, unsigned int type)
++{
+     struct midi_dest *dest;
+     struct midi_src *src;
+ 
+@@ -301,7 +327,7 @@
+         if (!type)
+             return;
+ 
+-        dests = realloc( dests, (num_dests + 1) * sizeof(*dests) );
++        if (num_dests == MAX_MIDI_DEVICES) return;
+         dest = dests + num_dests;
+         memset( dest, 0, sizeof(*dest) );
+         dest->addr = *snd_seq_port_info_get_addr(pinfo);
+@@ -320,19 +346,7 @@
+         dest->caps.wNotes       = 0;
+         dest->caps.dwSupport    = 0;
+ 
+-        /* Try to use both client and port names, if this is too long take the port name only.
+-           In the second case the port name should be explicit enough due to its big size.
+-        */
+-        len = strlen(snd_seq_port_info_get_name(pinfo));
+-        if ( (strlen(snd_seq_client_info_get_name(cinfo)) + len + 3) < sizeof(name) ) {
+-            sprintf(name, "%s - %s", snd_seq_client_info_get_name(cinfo), snd_seq_port_info_get_name(pinfo));
+-            len = strlen(name);
+-        } else {
+-            len = min(len, sizeof(name) - 1);
+-            memcpy(name, snd_seq_port_info_get_name(pinfo), len);
+-            name[len] = '\0';
+-        }
+-        ntdll_umbstowcs( name, len + 1, dest->caps.szPname, ARRAY_SIZE(dest->caps.szPname));
++        get_port_name(cinfo, pinfo, dest->caps.szPname);
+ 
+         dest->caps.wTechnology = alsa_to_win_device_type(type);
+ 
+@@ -363,7 +377,7 @@
+               dest->caps.wChannelMask, (unsigned)dest->caps.dwSupport,
+               type);
+ 
+-        num_dests++;
++        __atomic_store_n(&num_dests, num_dests + 1, __ATOMIC_RELEASE);
+     }
+     if (cap & SND_SEQ_PORT_CAP_READ) {
+         TRACE("IN  (%d:%s:%s:%d:%s:%x)\n",snd_seq_client_info_get_client(cinfo),
+@@ -376,7 +390,7 @@
+         if (!type)
+             return;
+ 
+-        srcs = realloc( srcs, (num_srcs + 1) * sizeof(*srcs) );
++        if (num_srcs == MAX_MIDI_DEVICES) return;
+         src = srcs + num_srcs;
+         memset( src, 0, sizeof(*src) );
+         src->addr = *snd_seq_port_info_get_addr(pinfo);
+@@ -391,27 +405,194 @@
+         src->caps.vDriverVersion = 0x001;
+         src->caps.dwSupport = 0; /* mandatory with MIDIINCAPS */
+ 
+-        /* Try to use both client and port names, if this is too long take the port name only.
+-           In the second case the port name should be explicit enough due to its big size.
+-        */
+-        len = strlen(snd_seq_port_info_get_name(pinfo));
+-        if ( (strlen(snd_seq_client_info_get_name(cinfo)) + len + 3) < sizeof(name) ) {
+-            sprintf(name, "%s - %s", snd_seq_client_info_get_name(cinfo), snd_seq_port_info_get_name(pinfo));
+-            len = strlen(name);
+-        } else {
+-            len = min(len, sizeof(name) - 1);
+-            memcpy(name, snd_seq_port_info_get_name(pinfo), len);
+-            name[len] = '\0';
+-        }
+-        ntdll_umbstowcs( name, len + 1, src->caps.szPname, ARRAY_SIZE(src->caps.szPname));
++        get_port_name(cinfo, pinfo, src->caps.szPname);
+         src->state = 0;
+ 
+         TRACE("MidiIn [%d]\tname='%s' support=%d\n"
+               "\tALSA info: midi dev-type=%x, capa=0\n",
+               num_srcs, wine_dbgstr_w(src->caps.szPname), (unsigned)src->caps.dwSupport, type);
+ 
+-        num_srcs++;
++        __atomic_store_n(&num_srcs, num_srcs + 1, __ATOMIC_RELEASE);
++    }
++}
++
++/* Is the device that was at this address gone? */
++static BOOL port_gone(snd_seq_addr_t addr, const WCHAR *name, snd_seq_client_info_t *cinfo, snd_seq_port_info_t *pinfo)
++{
++    WCHAR current[MAXPNAMELEN];
++
++    if (snd_seq_get_any_client_info(midi_seq, addr.client, cinfo) < 0 ||
++        snd_seq_get_any_port_info(midi_seq, addr.client, addr.port, pinfo) < 0)
++        return TRUE;
++    get_port_name(cinfo, pinfo, current);
++    return wcscmp(current, name) != 0;
++}
++
++/* A port appeared. Connect it again if it is a known device that was unplugged, otherwise add it to the lists.
++ * Returns whether programs should hear about it. */
++static BOOL handle_port_start(snd_seq_addr_t addr)
++{
++    snd_seq_client_info_t *cinfo = calloc( 1, snd_seq_client_info_sizeof() );
++    snd_seq_port_info_t *pinfo = calloc( 1, snd_seq_port_info_sizeof() );
++    unsigned int cap, type, old_count = num_dests + num_srcs;
++    struct midi_dest *dest, *new_dest = NULL;
++    struct midi_src *src, *new_src = NULL;
++    WCHAR name[MAXPNAMELEN];
++    BOOL arrived = FALSE;
++
++    if (!seq_open(NULL))
++    {
++        free( cinfo );
++        free( pinfo );
++        return FALSE;
++    }
++    seq_lock();
++    if (!cinfo || !pinfo ||
++        snd_seq_get_any_client_info(midi_seq, addr.client, cinfo) < 0 ||
++        snd_seq_get_any_port_info(midi_seq, addr.client, addr.port, pinfo) < 0 ||
++        !strcmp(snd_seq_client_info_get_name(cinfo), CLIENT_NAME)) /* Wine programs, this one included */
++        goto done;
++    get_port_name(cinfo, pinfo, name);
++    cap = snd_seq_port_info_get_capability(pinfo);
++    type = snd_seq_port_info_get_type(pinfo);
++
++    /* Prefer the entry with the same address, there can be several devices with the same name. */
++    if (cap & SND_SEQ_PORT_CAP_READ)
++    {
++        for (src = srcs; src < srcs + num_srcs; src++)
++        {
++            if (wcscmp(src->caps.szPname, name)) continue;
++            if (src->addr.client == addr.client && src->addr.port == addr.port)
++            {
++                new_src = src;
++                break;
++            }
++            if (!new_src && port_gone(src->addr, name, cinfo, pinfo)) new_src = src;
++        }
++    }
++    if (cap & SND_SEQ_PORT_CAP_WRITE)
++    {
++        for (dest = dests; dest < dests + num_dests; dest++)
++        {
++            if (wcscmp(dest->caps.szPname, name)) continue;
++            if (dest->addr.client == addr.client && dest->addr.port == addr.port)
++            {
++                new_dest = dest;
++                break;
++            }
++            if (!new_dest && port_gone(dest->addr, name, cinfo, pinfo)) new_dest = dest;
++        }
++    }
++
++    if (new_src)
++    {
++        TRACE("input %s is back at %d:%d\n", wine_dbgstr_w(name), addr.client, addr.port);
++        new_src->addr = addr;
++        if (new_src->seq) snd_seq_connect_from(new_src->seq, new_src->port_in, addr.client, addr.port);
++        cap &= ~SND_SEQ_PORT_CAP_READ;
++    }
++    if (new_dest)
++    {
++        TRACE("output %s is back at %d:%d\n", wine_dbgstr_w(name), addr.client, addr.port);
++        new_dest->addr = addr;
++        new_dest->runningStatus = 0;
++        if (new_dest->seq && new_dest->port_out >= 0)
++            snd_seq_connect_to(new_dest->seq, new_dest->port_out, addr.client, addr.port);
++        cap &= ~SND_SEQ_PORT_CAP_WRITE;
++    }
++
++    /* The search above used the info structures for other ports. */
++    if (snd_seq_get_any_client_info(midi_seq, addr.client, cinfo) >= 0 &&
++        snd_seq_get_any_port_info(midi_seq, addr.client, addr.port, pinfo) >= 0)
++        port_add(cinfo, pinfo, cap, type);
++    /* A device that is back needs the news too: it lost its state, for example its lights. */
++    arrived = new_src || new_dest || num_dests + num_srcs != old_count;
++
++done:
++    seq_unlock();
++    seq_close();
++    free( cinfo );
++    free( pinfo );
++    return arrived;
++}
++
++static void *watch_thread_proc(void *arg)
++{
++    int num_fds = snd_seq_poll_descriptors_count(watch_seq, POLLIN) + 1;
++    struct pollfd *pollfd = malloc(num_fds * sizeof(*pollfd));
++    snd_seq_event_t *ev;
++    int ret = 0;
++
++    /* Losing events is fine, any other error does not go away. */
++    while (pollfd && (ret >= 0 || ret == -EAGAIN || ret == -ENOSPC))
++    {
++        pollfd[0].fd = watch_cancel_pipe[0];
++        pollfd[0].events = POLLIN;
++        snd_seq_poll_descriptors(watch_seq, pollfd + 1, num_fds - 1, POLLIN);
++
++        if (poll(pollfd, num_fds, -1) <= 0) continue;
++        if (pollfd[0].revents) break;
++
++        do
++        {
++            if ((ret = snd_seq_event_input(watch_seq, &ev)) < 0) break;
++            if (ev->type == SND_SEQ_EVENT_PORT_START)
++            {
++                /* This is not a Wine thread, so leave the work to the one in alsa_midi_notify_wait. */
++                struct notify_context notify = { .send_notify = TRUE, .msg = MIDI_NOTIFY_DEVICE_ARRIVED,
++                                                 .param_1 = ev->data.addr.client, .param_2 = ev->data.addr.port };
++                notify_post(&notify);
++            }
++        } while (snd_seq_event_input_pending(watch_seq, 0) > 0);
++    }
++
++    free(pollfd);
++    return 0;
++}
++
++/* Get told about devices that are plugged in. This has its own connection, as the other one is only open
++ * while a device is in use. */
++static void watch_open(void)
++{
++    int port;
++
++    if (snd_seq_open(&watch_seq, "default", SND_SEQ_OPEN_INPUT, SND_SEQ_NONBLOCK) < 0)
++    {
++        watch_seq = NULL;
++        return;
+     }
++    snd_seq_set_client_name(watch_seq, CLIENT_NAME);
++    port = snd_seq_create_simple_port(watch_seq, "WINE ALSA Device Watch",
++                                      SND_SEQ_PORT_CAP_WRITE | SND_SEQ_PORT_CAP_NO_EXPORT,
++                                      SND_SEQ_PORT_TYPE_APPLICATION);
++    if (port >= 0 &&
++        snd_seq_connect_from(watch_seq, port, SND_SEQ_CLIENT_SYSTEM, SND_SEQ_PORT_SYSTEM_ANNOUNCE) >= 0 &&
++        !pipe(watch_cancel_pipe))
++        return;
++
++    WARN("New MIDI devices will not be noticed\n");
++    snd_seq_close(watch_seq);
++    watch_seq = NULL;
++}
++
++static void watch_start(void)
++{
++    if (!watch_seq || !pthread_create(&watch_thread_id, NULL, watch_thread_proc, NULL)) return;
++    close(watch_cancel_pipe[0]);
++    close(watch_cancel_pipe[1]);
++    snd_seq_close(watch_seq);
++    watch_seq = NULL;
++}
++
++static void watch_stop(void)
++{
++    if (!watch_seq) return;
++    write(watch_cancel_pipe[1], "x", 1);
++    pthread_join(watch_thread_id, NULL);
++    close(watch_cancel_pipe[0]);
++    close(watch_cancel_pipe[1]);
++    snd_seq_close(watch_seq);
++    watch_seq = NULL;
+ }
+ 
+ static UINT alsa_midi_init(void)
+@@ -434,6 +615,9 @@
+     cinfo = calloc( 1, snd_seq_client_info_sizeof() );
+     pinfo = calloc( 1, snd_seq_port_info_sizeof() );
+ 
++    /* Devices that appear during the search are handled after it. */
++    watch_open();
++
+     /* First, search for all internal midi devices */
+     snd_seq_client_info_set_client(cinfo, -1);
+     while (snd_seq_query_next_client(seq, cinfo) >= 0) {
+@@ -442,6 +626,7 @@
+         while (snd_seq_query_next_port(seq, pinfo) >= 0) {
+             unsigned int cap = snd_seq_port_info_get_capability(pinfo);
+             unsigned int type = snd_seq_port_info_get_type(pinfo);
++            if (cap & SND_SEQ_PORT_CAP_NO_EXPORT) continue;
+             if (!(type & SND_SEQ_PORT_TYPE_PORT))
+                 port_add(cinfo, pinfo, cap, type);
+         }
+@@ -455,6 +640,7 @@
+         while (snd_seq_query_next_port(seq, pinfo) >= 0) {
+             unsigned int cap = snd_seq_port_info_get_capability(pinfo);
+             unsigned int type = snd_seq_port_info_get_type(pinfo);
++            if (cap & SND_SEQ_PORT_CAP_NO_EXPORT) continue;
+             if (type & SND_SEQ_PORT_TYPE_PORT)
+                 port_add(cinfo, pinfo, cap, type);
+         }
+@@ -463,6 +649,8 @@
+     free( cinfo );
+     free( pinfo );
+ 
++    watch_start();
++
+     TRACE("End\n");
+ 
+     return NOERROR;
+@@ -470,6 +658,7 @@
+ 
+ NTSTATUS alsa_midi_release(void *args)
+ {
++    watch_stop();
+     /* stop the notify_wait thread */
+     notify_post(NULL);
+ 
+@@ -1515,6 +1704,12 @@
+     }
+     pthread_mutex_unlock(&notify_mutex);
+ 
++    if (!*params->quit && params->notify->send_notify && params->notify->msg == MIDI_NOTIFY_DEVICE_ARRIVED)
++    {
++        snd_seq_addr_t addr = { .client = params->notify->param_1, .port = params->notify->param_2 };
++        params->notify->send_notify = handle_port_start(addr);
++    }
++
+     return STATUS_SUCCESS;
+ }
+ 
+--- a/dlls/winmm/lolvldrv.c
++++ b/dlls/winmm/lolvldrv.c
+@@ -60,6 +60,9 @@
+ static WINE_MM_DRIVER	MMDrvs[8];
+ static LPWINE_MLD	MM_MLDrvs[40];
+ 
++/* The lists of MIDI devices grow while they are in use, so they get their final size at the start. */
++#define MAX_MIDI_DEVICES 256
++
+ static void MMDRV_Init(void);
+ 
+ static void MMDRV_InitSingleType(UINT type) {
+@@ -70,6 +73,44 @@
+ }
+ 
+ /**************************************************************************
++ * 			MMDRV_AddNewDevices			[internal]
++ *
++ * Take over the MIDI devices that were plugged in after the driver was loaded.
++ */
++static void MMDRV_AddNewDevices(UINT type)
++{
++    UINT msg = type == MMDRV_MIDIIN ? MIDM_GETNUMDEVS : MODM_GETNUMDEVS;
++    WINE_LLTYPE *lltype = &llTypes[type];
++    int i;
++
++    EnterCriticalSection(&WINMM_cs);
++    for (i = 0; i < MMDrvsHi; i++)
++    {
++        WINE_MM_DRIVER_PART *part = &MMDrvs[i].parts[type];
++        UINT id, count;
++
++        if (MMDrvs[i].bIsMapper || !part->fnMessage32 || !lltype->lpMlds) continue;
++        count = part->fnMessage32(0, msg, 0, 0, 0);
++        if (HIWORD(count)) continue;
++        if (part->nIDMin == part->nIDMax) part->nIDMin = part->nIDMax = lltype->wMaxId;
++        /* The IDs of the other devices must not change. */
++        if (part->nIDMax != lltype->wMaxId) continue;
++        count = min(count, MAX_MIDI_DEVICES - part->nIDMin);
++        for (id = part->nIDMax; id < part->nIDMin + count; id++)
++        {
++            TRACE("%s:Trans[%d] -> %s\n", lltype->typestr, id, MMDrvs[i].drvname);
++            lltype->lpMlds[id].uDeviceID = id;
++            lltype->lpMlds[id].type = type;
++            lltype->lpMlds[id].mmdIndex = i;
++            lltype->lpMlds[id].dwDriverInstance = 0;
++            part->nIDMax = id + 1;
++            InterlockedExchange((LONG *)&lltype->wMaxId, id + 1);
++        }
++    }
++    LeaveCriticalSection(&WINMM_cs);
++}
++
++/**************************************************************************
+  * 			MMDRV_GetNum				[internal]
+  */
+ UINT	MMDRV_GetNum(UINT type)
+@@ -77,6 +118,7 @@
+     TRACE("(%04x)\n", type);
+     assert(type < MMDRV_MAX);
+     MMDRV_InitSingleType(type);
++    if (type == MMDRV_MIDIIN || type == MMDRV_MIDIOUT) MMDRV_AddNewDevices(type);
+     return llTypes[type].wMaxId;
+ }
+ 
+@@ -368,7 +410,9 @@
+ 	  lpDrv->drvname, llTypes[type].typestr);
+     /* realloc translation table */
+     mem = llTypes[type].lpMlds ? llTypes[type].lpMlds - 1 : NULL;
+-    mem = realloc(mem, sizeof(WINE_MLD) * (llTypes[type].wMaxId + 1));
++    count = llTypes[type].wMaxId;
++    if (type == MMDRV_MIDIIN || type == MMDRV_MIDIOUT) count = max(count, MAX_MIDI_DEVICES);
++    mem = realloc(mem, sizeof(WINE_MLD) * (count + 1));
+     llTypes[type].lpMlds = mem + 1;
+ 
+     /* re-build the translation table */
