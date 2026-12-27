@@ -115,12 +115,12 @@ in the Wine folder when the package has a new version. Results at 44.1 kHz with 
 - Recording at 512 and 1024 samples: 27 and 25 seconds of a 440 Hz tone, 24 bit, exact level, no irregular places.
 - Live follows a new buffer size in about a second.
 - The same with 11.23-20, Sounds selected in Live's browser. Gaps per play: 1024 samples 0, 1, 1 in
-  three plays right after a start, and 14, 0, 0, 1 in a row (other programs ran during the 14); 512 samples 57 (first), 24; 2048 samples 0, 0. With Splice selected 2048 had 0, 0, 0 and one of 46 ms. From key
-  to sound, medians of 8 notes: 2048 samples 42 and 34 ms (14 to 57), 1024 22 and 23 ms, 512 19 and 17 ms.
-- With Splice selected in Live's browser, Live runs one more thread while the song plays, which takes 23 to 25% of a
-  core. It does so with and without WebView2, so this is Live's own work. Calculating a buffer of 1024 samples, 45 to 75 s
-  into the song, took 16.8 ms on average instead of 16.1, two runs each, alternating. The six plays each with and without the group above, the
-  166 plays with 11.23-19 below and the long run with 11.23-20 all had Splice open, so they have more gaps than usual.
+  three plays right after a start, and 14, 0, 0, 1 in a row (other programs ran during the 14); 512 samples 57 (first),
+  24; 2048 samples 0, 0. With Splice selected 2048 had 0, 0, 0 and one of 46 ms. From key to sound, medians of 8 notes: 2048 samples 42 and 34 ms (14 to 57), 1024 22 and 23 ms, 512 19 and 17 ms.
+- Up to 11.23-20 Live needed 23 to 37% of a core more while the song played, with Splice selected in its browser or with
+  WebView2 installed. See "Waiting for the screen" below. Calculating a buffer of 1024 samples, 45 to 75 s into the song,
+  took 16.8 ms on average with Splice instead of 16.1. The six plays each with and without the group above, the 166 plays
+  with 11.23-19 below and the long run with 11.23-20 all had Splice open, so they have more gaps than usual.
 - With 8 inputs and outputs in the driver's settings, Live offers all of them. No audio interface was used for this.
 
 **Processor load** on all cores, measured on 2026-12-25 with package 11.23-3 and a silent virtual output, at 44.1 kHz and
@@ -189,6 +189,18 @@ change its code unnoticed, and run the old translation from then on. And the che
 taken after its code was read, so a change in between was never noticed. Since 11.23-20 the page is protected first,
 one thread at a time, and a translation is not kept if its code changed meanwhile. Before, most runs of the program had
 wrong results, up to several hundred thousand; after it none of 24 runs had, with about 5 billion calls.
+
+**Waiting for the screen** (since 11.23-21). With a web panel in use, one of Live's threads waits for each refresh of the
+screen while the song plays. DXVK sleeps for most of that time, but checks the clock in a loop for the last 2 ms plus a
+sixth of the wait, about 5 of 16.7 ms, because sleeping is not accurate on Windows. It leaves the loop out if Windows has
+no `NtQueryTimerResolution`, which was so in older Wine versions. The package alters that name in the ARM64 DXVK files, so
+DXVK does not find the function and only sleeps. In the first 62 seconds of the demo song, with WebView2 installed, two
+plays each, alternating:
+
+| | That thread | Live in all | Gaps at 1024 samples |
+|---|---|---|---|
+| 11.23-20 | 22 s | 137, 138 s | 15, 7 |
+| With the change | under 1 s | 115, 115 s | 4, 3 |
 
 **Learn View.** Its browser (WebView2 159, the ARM64 build) runs in a process of its own. Three faults in
 Wine, all fixed since 11.23-9:
