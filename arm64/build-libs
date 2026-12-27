@@ -47,7 +47,7 @@ EOF
     "$here/wininet-async-read.patch" "$here/../menu-bar-height.patch" \
     "$here/other-process-window.patch" "$here/web-font-names.patch" "$here/installer-machine.patch" \
     "$here/shared-libraries.patch" "$here/lists-on-sway.patch" \
-    "$here/midi-reconnect.patch"; do
+    "$here/midi-hotplug.patch"; do
     patch -d "$wine" -Np1 -F0 --no-backup-if-mismatch -i "$p" || die "$(basename "$p") did not apply"
   done
   (cd "$wine" && XDG_CACHE_HOME="$ge" dlls/winevulkan/make_vulkan -x vk.xml -X video.xml &&
@@ -72,7 +72,7 @@ if [ ! -e Makefile ]; then
     { tail -n 20 configure.log >&2; die "configure failed"; }
 fi
 libs=()
-for n in dwrite kernelbase kernel32 user32 wininet; do libs+=("$n/aarch64-windows/$n.dll" "$n/i386-windows/$n.dll"); done
+for n in dwrite kernelbase kernel32 user32 wininet winmm mmdevapi; do libs+=("$n/aarch64-windows/$n.dll" "$n/i386-windows/$n.dll"); done
 echo "Building"
 make -j"$jobs" aarch64_LDFLAGS="$align" arm64ec_LDFLAGS="$align" \
   "${libs[@]/#/dlls/}" dlls/ntdll/ntdll.so dlls/win32u/win32u.so dlls/winex11.drv/winex11.so \
