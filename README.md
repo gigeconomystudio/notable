@@ -50,6 +50,8 @@ starting, online authorization, a steady main window, and playing one of Live's 
 USB audio interface without dropouts. With simulated devices these work there too:
 
 - Playing and recording a MIDI keyboard, sending MIDI to another device, and mapping a knob to a control
+- A simulated Mackie Control as control surface: buttons, faders, lights and display text, also after unplugging
+  it and plugging it back in
 - Recording audio
 - A third-party plug-in (the synthesizer Surge XT, VST3): its installer, window, presets and sound
 
@@ -76,9 +78,11 @@ protection may refuse to run. An empty white window can stay behind the installe
   buffer size. Smaller buffers in Live's audio settings help. ARM64 has [an ASIO driver](#low-latency-sound-arm64).
 - **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
   with one command.
+- **MIDI devices:** connect a new device before you start Live; Live does not notice it later. On ARM64, a device
+  that was there at the start works again after you unplug it and plug it back in.
 - **Sway on x86_64:** Live's drop-down lists, such as "MIDI To", may ignore the mouse there. On ARM64 this is
   fixed.
-- **Not tested yet:** control surfaces, most plug-ins, Max for Live, Push, other Live editions, AMD and
+- **Not tested yet:** real control surfaces, most plug-ins, Max for Live, Push, other Live editions, AMD and
   Intel graphics, other desktops.
 
 Need Push, Max for Live or low-latency audio on x86_64 today? Look at

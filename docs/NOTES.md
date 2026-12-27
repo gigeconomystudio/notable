@@ -197,6 +197,12 @@ yet checked on a real audio interface.
 - A 36-second recording of a 440 Hz tone had the exact level and no gaps or clicks.
 - Eight notes recorded into a clip and played back.
 - A knob (CC 74) mapped to a track's volume moved the fader over its whole range.
+- Live's MackieControl script with a simulated controller: mute, track select, fader, play and stop work, and track
+  names, fader positions and button lights come back.
+- A controller that was unplugged and plugged back in used to stay dead until Live was restarted, because Wine
+  looks for MIDI devices only once. With `arm64/midi-reconnect.patch` it is connected again by name, also when it
+  gets another address.
+- A device that was not there when Live started does not appear in its settings until Live is restarted.
 
 **Plug-ins.** Surge XT 1.3.4 (VST3, x64) runs in Live. Its installer stopped at first, because it accepts
 only x64 computers. `notable-setup --plug-in` sets `NOTABLE_REPORT_X64` for the installer, and
