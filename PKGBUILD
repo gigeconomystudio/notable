@@ -7,7 +7,7 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=18
+pkgrel=19
 _archrel=1
 _ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
@@ -64,7 +64,7 @@ for _l in "${_fexlibs[@]}"; do
 done
 source_aarch64+=("pipeasio-$_pipeasio.tar.gz::$_github/M0n7y5/pipeasio/archive/$_pipeasio.tar.gz")
 sha256sums=('80b805acbb191255d81c026a9f9ae3a151dfdc52016811582378db3eafc86859'
-            'd0d2645710ff82a91c41edab3ee78ae3bd99ea65320832eab8cbd68e02c2f49c'
+            'ea9025cc79e5e6a042c46c3c372d68256780d3b218125e63ce41f824f2d84b37'
             '516798d1d33a2618634787f26ec9c0233d093ef257fa2bc29c892db1ea27628d'
             '767e38c4bd0d98becc2d612c5790d95809a2cf22c7a2ad8018bc128a2fd6e3ed')
 sha256sums_x86_64=('b75cfc69e706f19c2b32dbf85cd72c1e1ac1035d591a050601e4833e31b713ee'
