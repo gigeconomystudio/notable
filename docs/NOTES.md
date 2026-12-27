@@ -167,6 +167,21 @@ to the new one when it next translates something. After six hours two old ones o
 buffer did not help: three old ones were left after an hour and a half, and 2 of the 7 dropouts in 50 plays
 came within 4 s of a replacement.
 
+**Using translations again** (since 11.23-20). With 11.23-19 the 512 MB buffer still filled up every 11 to 12 minutes,
+as Max for Live's JavaScript engine changes its code all the time and every changed block was translated again. In 166
+plays in one session (seven hours) the only cut, 46 ms, came when the buffer was replaced, and one full old buffer
+stayed in memory. The engine often goes back to code that it had before. The patch now keeps up to 16 translations of
+each block that checks itself, and uses the one that belongs to the current code. The buffer then grew by 4 MB a minute
+instead of 45, and Live used 3.0 GB at most instead of 4.0: 27 plays without a cut in the longest run. Single gaps of
+23 ms at the heavy passages of the song did not change, so they have another cause.
+
+**Running old code.** A Windows test program that keeps changing its own code found two faults in FEX, and one in our
+patch. When two threads translated code on the same page at once, one could go on before the page was write-protected,
+change its code unnoticed, and run the old translation from then on. And the checksum of a block that checks itself was
+taken after its code was read, so a change in between was never noticed. Since 11.23-20 the page is protected first,
+one thread at a time, and a translation is not kept if its code changed meanwhile. Before, most runs of the program had
+wrong results, up to several hundred thousand; after it none of 24 runs had, with about 5 billion calls.
+
 **Learn View.** Its browser (WebView2 159, the ARM64 build) runs in a process of its own. Three faults in
 Wine, all fixed since 11.23-9:
 

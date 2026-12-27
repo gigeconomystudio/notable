@@ -1,8 +1,99 @@
+diff --git a/FEXCore/Source/Interface/Context/Context.h b/FEXCore/Source/Interface/Context/Context.h
+--- a/FEXCore/Source/Interface/Context/Context.h
++++ b/FEXCore/Source/Interface/Context/Context.h
+@@ -429,6 +429,8 @@
+   [[nodiscard]]
+   CompileCodeResult CompileCode(FEXCore::Core::InternalThreadState* Thread, uint64_t GuestRIP, uint64_t MaxInst = 0);
+   uintptr_t CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP, uint64_t MaxInst = 0);
++  uintptr_t FindCodeVariant(FEXCore::Core::InternalThreadState* Thread, uint64_t GuestRIP);
++  void AddCodePage(FEXCore::Core::InternalThreadState* Thread, const auto& EntryPoints, uint64_t Page, bool OnlyIfNew = false);
+   uintptr_t CompileSingleStep(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP);
+ 
+   FEXCore::JITSymbols Symbols;
+@@ -509,6 +511,7 @@
+   std::atomic<uint64_t> MonoBackpatcherBlock;
+ 
+   std::mutex CodeBufferListLock;
++  std::mutex CodePageProtectionMutex;
+   fextl::vector<std::weak_ptr<CPU::CodeBuffer>> CodeBufferList;
+ };
+ } // namespace FEXCore::Context
 diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/Core/Core.cpp
-index 9340b627b..08de5adf4 100644
 --- a/FEXCore/Source/Interface/Core/Core.cpp
 +++ b/FEXCore/Source/Interface/Core/Core.cpp
-@@ -892,6 +892,12 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -857,6 +857,43 @@
+   };
+ }
+ 
++void ContextImpl::AddCodePage(FEXCore::Core::InternalThreadState* Thread, const auto& EntryPoints, uint64_t Page, bool OnlyIfNew) {
++  // Another thread that adds a block to the same page has to wait until the page is protected. Otherwise it could run its
++  // block and change the code without anyone noticing.
++  std::scoped_lock lk {CodePageProtectionMutex};
++  if (OnlyIfNew && Thread->LookupCache->HasCodePage(Page)) {
++    return;
++  }
++  if (Thread->LookupCache->AddBlockExecutableRange(Thread, EntryPoints, Page, Utils::FEX_PAGE_SIZE)) {
++    SyscallHandler->MarkGuestExecutableRange(Thread, Page, Utils::FEX_PAGE_SIZE);
++  }
++}
++
++static bool CodeVariantMatches(const GuestToHostMap::CodeVariant& Variant, uint64_t GuestRIP) {
++  return XXH3_64bits(reinterpret_cast<const void*>(GuestRIP), Variant.GuestLength) == Variant.GuestHash;
++}
++
++uintptr_t ContextImpl::FindCodeVariant(FEXCore::Core::InternalThreadState* Thread, uint64_t GuestRIP) {
++  std::array<GuestToHostMap::CodeVariant, GuestToHostMap::MAX_CODE_VARIANTS> Variants;
++  const size_t Count = Thread->LookupCache->GetCodeVariants(GuestRIP, Variants);
++  if (!Count || !SyscallHandler->QueryGuestExecutableRange(Thread, GuestRIP).ValidateCode) {
++    return 0;
++  }
++
++  const auto Variant = std::find_if(Variants.begin(), Variants.begin() + Count, [&](const auto& V) { return CodeVariantMatches(V, GuestRIP); });
++  if (Variant == Variants.begin() + Count) {
++    return 0;
++  }
++
++  const std::array<uint64_t, 1> EntryPoints {GuestRIP};
++  const std::array<uint64_t, 1> CodePages {GuestRIP & Utils::FEX_PAGE_MASK};
++  if (Thread->LookupCache->CodeVariantNeedsCodePages(GuestRIP)) {
++    AddCodePage(Thread, EntryPoints, CodePages[0]);
++  }
++  Thread->LookupCache->AddBlockMapping(Thread, GuestRIP, CodePages, reinterpret_cast<void*>(Variant->HostCode));
++  return Variant->HostCode;
++}
++
+ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP, uint64_t MaxInst) {
+   if constexpr (BLOCK_DEBUGGING) {
+     // Block debugging logic is hand-written and needs to be handled with care.
+@@ -884,6 +921,27 @@
+     return HostCode;
+   }
+ 
++  if (auto HostCode = MaxInst ? 0 : FindCodeVariant(Thread, GuestRIP)) {
++    return HostCode;
++  }
++
++  // Protect the page before its code is read, so that a change by another thread in the meantime is noticed.
++  if (SyscallHandler->QueryGuestExecutableRange(Thread, GuestRIP).Writable) {
++    AddCodePage(Thread, std::array<uint64_t, 1> {GuestRIP}, GuestRIP & Utils::FEX_PAGE_MASK, true);
++  }
++
++  const bool ValidatesCode = !MaxInst && SyscallHandler->QueryGuestExecutableRange(Thread, GuestRIP).ValidateCode;
++  if (ValidatesCode) {
++    // The decoder may remember the page from before it was validated
++    Thread->FrontendDecoder->ResetExecutableRangeCache();
++  }
++
++  // This page isn't protected, so another thread may change the code between decoding it and computing what it validates.
++  std::array<uint8_t, 1024> CodeBefore;
++  const size_t CodeBeforeSize =
++    ValidatesCode ? std::min<size_t>(CodeBefore.size(), Utils::FEX_PAGE_SIZE - (GuestRIP & ~Utils::FEX_PAGE_MASK)) : 0;
++  memcpy(CodeBefore.data(), reinterpret_cast<const void*>(GuestRIP), CodeBeforeSize);
++
+   Thread->FrontendDecoder->SetupDecodeInstructionsAtEntry(Thread, GuestRIP, MaxInst);
+ 
+   std::optional<ExecutableFileSectionInfo> Region = SyscallHandler->LookupExecutableFileSection(Thread, GuestRIP);
+@@ -892,13 +950,17 @@
    {
      FEXCORE_PROFILE_ACCUMULATION(Thread, AccumulatedDiskCacheLookupTime);
      Hit = DiskCache.Lookup(Thread, Region, GuestRIP, DiskCacheGuestCodeKey);
@@ -15,7 +106,59 @@ index 9340b627b..08de5adf4 100644
      if (Hit && !DiskCache.IsValidating()) {
        auto LoadedCode = Thread->CPUBackend->LoadCachedCode(Hit->HostCode);
        if (LoadedCode.BlockBegin) {
-@@ -1086,7 +1092,15 @@ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadS
+         for (auto& CodePage : Hit->GuestPages) {
+-          if (Thread->LookupCache->AddBlockExecutableRange(Thread, Hit->EntryPointRIPs, CodePage, FEXCore::Utils::FEX_PAGE_SIZE)) {
+-            SyscallHandler->MarkGuestExecutableRange(Thread, CodePage, FEXCore::Utils::FEX_PAGE_SIZE);
+-          }
++          AddCodePage(Thread, Hit->EntryPointRIPs, CodePage);
+         }
+ 
+         LOGMAN_THROW_A_FMT(Hit->EntryPointRIPs.size() == Hit->EntryPointHostOffsets.size(), "Mismatched Disk Cache entrypoint pairs!");
+@@ -937,6 +999,14 @@
+     return reinterpret_cast<uintptr_t>(CodePtr);
+   }
+ 
++  if (memcmp(CodeBefore.data(), reinterpret_cast<const void*>(GuestRIP), std::min<size_t>(CodeBeforeSize, Length)) != 0) {
++    // Run this once, like a processor that had already fetched the old code, but don't use it again.
++    Thread->CPUBackend->ClearRelocations();
++    Thread->FrontendDecoder->ValidateDisownedOrFree();
++    Thread->OpDispatcher->ValidateDisownedOrFree();
++    return reinterpret_cast<uintptr_t>(CodePtr);
++  }
++
+   if (DiskCacheGuestCodeKey && Hit && DiskCache.IsValidating()) {
+     DiskCache.Validate(*DiskCacheGuestCodeKey, *Hit, CompiledCode, Region);
+   }
+@@ -992,9 +1062,7 @@
+     CodePages.reserve(BlockInfo->CodePages.size());
+     CodePages.insert(CodePages.end(), BlockInfo->CodePages.begin(), BlockInfo->CodePages.end());
+     for (auto CodePage : BlockInfo->CodePages) {
+-      if (Thread->LookupCache->AddBlockExecutableRange(Thread, BlockInfo->EntryPoints, CodePage, FEXCore::Utils::FEX_PAGE_SIZE)) {
+-        SyscallHandler->MarkGuestExecutableRange(Thread, CodePage, FEXCore::Utils::FEX_PAGE_SIZE);
+-      }
++      AddCodePage(Thread, BlockInfo->EntryPoints, CodePage);
+     }
+   }
+ 
+@@ -1021,6 +1089,17 @@
+     Thread->LookupCache->AddBlockMapping(Thread, GuestAddr, CodePages, HostAddr);
+   }
+ 
++  // Keep the translation for when the code changes and changes back. Only code on a single page, as each page starts to be
++  // validated at a time of its own.
++  if (ValidatesCode && NeedsAddGuestCodeRanges && CompiledCode.EntryPoints.size() == 1 && Length &&
++      (GuestRIP & Utils::FEX_PAGE_MASK) == ((GuestRIP + Length - 1) & Utils::FEX_PAGE_MASK)) {
++    Thread->LookupCache->AddCodeVariant(GuestRIP, {
++                                                    .HostCode = reinterpret_cast<uint64_t>(CodePtr),
++                                                    .GuestHash = XXH3_64bits(reinterpret_cast<const void*>(GuestRIP), Length),
++                                                    .GuestLength = static_cast<uint32_t>(Length),
++                                                  });
++  }
++
+   // Clear any relocations that might have been generated
+   if (!CodeCache.IsGeneratingCache) {
+     Thread->CPUBackend->ClearRelocations();
+@@ -1086,7 +1165,15 @@
  }
  
  void ContextImpl::ThreadRemoveCodeEntryFromJit(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP) {
@@ -25,7 +168,7 @@ index 9340b627b..08de5adf4 100644
 +  if (CTX->SyscallHandler->QueryGuestExecutableRange(Thread, GuestRIP).ValidateCode) {
 +    // Every block on this page validates itself, so only the changed one needs to go.
 +    auto lk = GuardSignalDeferringSection<std::shared_lock>(CTX->CodeInvalidationMutex, Thread);
-+    Thread->LookupCache->EraseBlock(GuestRIP);
++    Thread->LookupCache->EraseBlock(GuestRIP, [GuestRIP](const auto& Variant) { return CodeVariantMatches(Variant, GuestRIP); });
 +    return;
 +  }
 +  CTX->SyscallHandler->InvalidateGuestCodeRange(Thread, GuestRIP, 1);
@@ -33,10 +176,9 @@ index 9340b627b..08de5adf4 100644
  
  std::optional<CustomIRResult>
 diff --git a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-index c61b4a651..7b94af882 100644
 --- a/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
 +++ b/FEXCore/Source/Interface/Core/Dispatcher/Dispatcher.cpp
-@@ -646,7 +646,11 @@ void Dispatcher::EmitDispatcher() {
+@@ -619,7 +619,11 @@
      // It's also the end of block and RIP might have changed, so we jump directly to the top of the loop.
      ThreadDispatchRemoveCodeEntry = GetCursorAddress<uint64_t>();
  
@@ -49,7 +191,7 @@ index c61b4a651..7b94af882 100644
      ldr(ARMEmitter::XReg::x2, STATE, offsetof(FEXCore::Core::CpuStateFrame, Pointers.ThreadRemoveCodeEntryFromJIT));
      if (!CTX->Config.DisableVixlIndirectCalls) [[unlikely]] {
        GenerateIndirectRuntimeCall<void, void*, void*>(ARMEmitter::Reg::r2);
-@@ -658,6 +662,7 @@ void Dispatcher::EmitDispatcher() {
+@@ -631,6 +635,7 @@
        .OptionalReg = ARMEmitter::Reg::r1,
        .OptionalReg2 = ARMEmitter::Reg::r2,
      });
@@ -58,10 +200,9 @@ index c61b4a651..7b94af882 100644
      // Now go back to the regular dispatcher loop
      (void)b(&LoopTop);
 diff --git a/FEXCore/Source/Interface/Core/Frontend.cpp b/FEXCore/Source/Interface/Core/Frontend.cpp
-index 94e4ac522..325740dfd 100644
 --- a/FEXCore/Source/Interface/Core/Frontend.cpp
 +++ b/FEXCore/Source/Interface/Core/Frontend.cpp
-@@ -114,6 +114,8 @@ int32_t Decoder::CheckRangeExecutable(uint64_t Address, uint64_t Size) {
+@@ -114,6 +114,8 @@
      ExecutableRangeBase = RangeInfo.Base;
      ExecutableRangeEnd = RangeInfo.Base + RangeInfo.Size;
      ExecutableRangeWritable = RangeInfo.Writable;
@@ -70,7 +211,7 @@ index 94e4ac522..325740dfd 100644
  
      if (RangeInfo.Size == 0) {
        // Return the number of bytes that couldn't be decoded.
-@@ -127,6 +129,8 @@ int32_t Decoder::CheckRangeExecutable(uint64_t Address, uint64_t Size) {
+@@ -127,6 +129,8 @@
      }
    }
  
@@ -79,7 +220,7 @@ index 94e4ac522..325740dfd 100644
    // Say all bytes are readable.
    return Size;
  }
-@@ -1164,6 +1168,11 @@ void Decoder::BranchTargetInMultiblockRange() {
+@@ -1164,6 +1168,11 @@
      return;
    }
  
@@ -91,7 +232,7 @@ index 94e4ac522..325740dfd 100644
    // If the RIP setting is conditional AND within our symbol range then it can be considered for multiblock
    uint64_t TargetRIP = 0;
    const auto GPRSize = GetGPROpSize();
-@@ -1701,6 +1710,11 @@ void Decoder::DecodeLoop(const uint8_t* _InstStream, uint64_t GuestSizePause) {
+@@ -1701,6 +1710,11 @@
          break;
        }
  
@@ -104,10 +245,9 @@ index 94e4ac522..325740dfd 100644
          if (GuestSizePause > DecodeInst->InstSize) {
            GuestSizePause -= DecodeInst->InstSize;
 diff --git a/FEXCore/Source/Interface/Core/Frontend.h b/FEXCore/Source/Interface/Core/Frontend.h
-index ade14bc44..77c4ed235 100644
 --- a/FEXCore/Source/Interface/Core/Frontend.h
 +++ b/FEXCore/Source/Interface/Core/Frontend.h
-@@ -158,6 +158,8 @@ private:
+@@ -158,6 +158,8 @@
    uint64_t ExecutableRangeBase {};
    uint64_t ExecutableRangeEnd {};
    bool ExecutableRangeWritable {};
@@ -116,17 +256,132 @@ index ade14bc44..77c4ed235 100644
    bool HitNonExecutableRange {};
    bool HitBadRelocation {};
    uint32_t HitBreakpoint {~0U};
+diff --git a/FEXCore/Source/Interface/Core/LookupCache.cpp b/FEXCore/Source/Interface/Core/LookupCache.cpp
+--- a/FEXCore/Source/Interface/Core/LookupCache.cpp
++++ b/FEXCore/Source/Interface/Core/LookupCache.cpp
+@@ -106,6 +106,7 @@
+   BlockLinks = BlockLinks_pma->new_object<BlockLinksMapType>();
+   // All code is gone, clear the block list
+   BlockList.clear();
++  Variants.clear();
+ }
+ 
+ } // namespace FEXCore
 diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interface/Core/LookupCache.h
-index 391d48560..07d6d2354 100644
 --- a/FEXCore/Source/Interface/Core/LookupCache.h
 +++ b/FEXCore/Source/Interface/Core/LookupCache.h
-@@ -338,6 +338,13 @@ public:
+@@ -91,6 +91,21 @@
+ 
+   fextl::map<uint64_t, fextl::vector<uint64_t>> CodePages;
+ 
++  // Translations of code that validates itself, kept after the code changed. Programs often change it back later, and the
++  // translation can then be used again. They are all in the CodeBuffer that this map belongs to.
++  struct CodeVariant {
++    uint64_t HostCode;
++    uint64_t GuestHash;
++    uint32_t GuestLength;
++  };
++  struct CodeVariants {
++    fextl::vector<CodeVariant> List;
++    uint32_t Next {};
++    bool HasCodePages {};
++  };
++  static constexpr size_t MAX_CODE_VARIANTS = 16;
++  fextl::robin_map<uint64_t, CodeVariants> Variants;
++
+   GuestToHostMap();
+ 
+   // Adds to Guest -> Host code mapping
+@@ -113,7 +128,7 @@
+     return &HostCode->second;
+   }
+ 
+-  bool Erase(uint64_t Address, const LookupCacheWriteLockToken&) {
++  bool Erase(uint64_t Address, const LookupCacheWriteLockToken&, bool InvalidatesPage = false) {
+     // Sever any links to this block
+     auto lower = BlockLinks->lower_bound({Address, nullptr});
+     auto upper = BlockLinks->upper_bound({Address, reinterpret_cast<FEXCore::Context::ExitFunctionLinkData*>(UINTPTR_MAX)});
+@@ -121,6 +136,12 @@
+       it->second(it->first.HostLink);
+     }
+ 
++    if (InvalidatesPage) {
++      if (auto it = Variants.find(Address); it != Variants.end()) {
++        it->second.HasCodePages = false;
++      }
++    }
++
+     // Remove from BlockList
+     return BlockList.erase(Address) != 0;
+   }
+@@ -133,7 +154,7 @@
+ 
+     for (auto it = lower; it != upper; it++) {
+       for (const auto& Entry : it->second) {
+-        Erase(Entry, lk);
++        Erase(Entry, lk, true);
+       }
+     }
+     CodePages.erase(lower, upper);
+@@ -284,7 +305,7 @@
+ 
+   // Appends a list of Block {Address} to CodePages [Start, Start + Length)
+   // Returns true if new pages are marked as containing code
+-  bool AddBlockExecutableRange(FEXCore::Core::InternalThreadState* Thread, auto& Addresses, uint64_t Start, uint64_t Length) {
++  bool AddBlockExecutableRange(FEXCore::Core::InternalThreadState* Thread, const auto& Addresses, uint64_t Start, uint64_t Length) {
+     std::optional<FEXCore::SHMStats::AccumulationBlock<uint64_t>> LockTime(
+       Thread->ThreadStats ? &Thread->ThreadStats->AccumulatedCacheWriteLockTime : nullptr);
+     auto lk = Shared->AcquireWriteLock();
+@@ -338,6 +359,56 @@
      }
    }
  
-+  // Removes a single block, leaving the other blocks on its pages alone
-+  void EraseBlock(uint64_t Address) {
++  // Whether there are blocks on the page of this address
++  bool HasCodePage(uint64_t Address) {
++    auto lk = Shared->AcquireReadLock();
++    return Shared->CodePages.contains(Address >> 12);
++  }
++
++  // Copies the kept translations of a block, returns their number
++  size_t GetCodeVariants(uint64_t Address, std::span<GuestToHostMap::CodeVariant> Out) {
++    auto lk = Shared->AcquireReadLock();
++    auto it = Shared->Variants.find(Address);
++    if (it == Shared->Variants.end()) {
++      return 0;
++    }
++    const auto& List = it->second.List;
++    std::copy(List.begin(), List.end(), Out.begin());
++    return List.size();
++  }
++
++  void AddCodeVariant(uint64_t Address, const GuestToHostMap::CodeVariant& Variant) {
 +    auto lk = Shared->AcquireWriteLock();
++    auto& Entry = Shared->Variants[Address];
++    Entry.HasCodePages = true;
++    if (Entry.List.size() < GuestToHostMap::MAX_CODE_VARIANTS) {
++      Entry.List.push_back(Variant);
++    } else {
++      Entry.List[Entry.Next++ % GuestToHostMap::MAX_CODE_VARIANTS] = Variant;
++    }
++  }
++
++  // Returns true if the block needs to be added to its code pages again
++  bool CodeVariantNeedsCodePages(uint64_t Address) {
++    auto lk = Shared->AcquireWriteLock();
++    auto it = Shared->Variants.find(Address);
++    return it == Shared->Variants.end() || !std::exchange(it->second.HasCodePages, true);
++  }
++
++  // Removes a single block, leaving the other blocks on its pages alone. Forgets its translation too if that is thought to
++  // match the current code, as it just found that it doesn't.
++  void EraseBlock(uint64_t Address, auto&& MatchesCurrentCode) {
++    auto lk = Shared->AcquireWriteLock();
++    if (auto it = Shared->Variants.find(Address); it != Shared->Variants.end()) {
++      const auto Block = Shared->BlockList.find(Address);
++      std::erase_if(it->second.List, [&](const auto& Variant) {
++        return Block != Shared->BlockList.end() && Variant.HostCode == Block->second.HostCode && MatchesCurrentCode(Variant);
++      });
++    }
 +    Shared->Erase(Address, lk);
 +    InvalidateCache(Address, lk);
 +  }
@@ -135,7 +390,6 @@ index 391d48560..07d6d2354 100644
    bool InvalidateCacheRange(uint64_t Start, uint64_t Length) {
      auto lk = Shared->AcquireWriteLock();
 diff --git a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
-index eee502364..6464639e1 100644
 --- a/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
 +++ b/FEXCore/Source/Interface/Core/SharedCodeBufferManager.cpp
 @@ -12,9 +12,9 @@
@@ -143,19 +397,18 @@ index eee502364..6464639e1 100644
  
  namespace FEXCore::CPU {
 -static constexpr size_t INITIAL_CODE_SIZE = 1024 * 1024 * 16;
-+static constexpr size_t INITIAL_CODE_SIZE = 1024 * 1024 * 512;
 -// We don't want to move above 128MB atm because that means we will have to encode longer jumps
-+// Jumps between blocks that are more than 128MB apart go through ExitFunctionLinkData::HostCode.
 -static constexpr size_t MAX_CODE_SIZE = 1024 * 1024 * 128;
++static constexpr size_t INITIAL_CODE_SIZE = 1024 * 1024 * 512;
++// Jumps between blocks that are more than 128MB apart go through ExitFunctionLinkData::HostCode.
 +static constexpr size_t MAX_CODE_SIZE = 1024 * 1024 * 512;
  
  CodeBuffer::CodeBuffer(size_t Size, bool ShouldBeNamed)
    : AllocatedSize(Size) {
 diff --git a/FEXCore/include/FEXCore/HLE/SyscallHandler.h b/FEXCore/include/FEXCore/HLE/SyscallHandler.h
-index 0ba0218e3..6672993a1 100644
 --- a/FEXCore/include/FEXCore/HLE/SyscallHandler.h
 +++ b/FEXCore/include/FEXCore/HLE/SyscallHandler.h
-@@ -21,6 +21,8 @@ struct ExecutableRangeInfo {
+@@ -21,6 +21,8 @@
    uint64_t Base;
    uint64_t Size;
    bool Writable;
@@ -164,11 +417,81 @@ index 0ba0218e3..6672993a1 100644
  };
  
  class SyscallHandler;
+diff --git a/FEXCore/include/FEXCore/fextl/memory_resource.h b/FEXCore/include/FEXCore/fextl/memory_resource.h
+--- a/FEXCore/include/FEXCore/fextl/memory_resource.h
++++ b/FEXCore/include/FEXCore/fextl/memory_resource.h
+@@ -7,6 +7,7 @@
+ #include <FEXCore/fextl/list.h>
+ 
+ #include <memory_resource>
++#include <utility>
+ #include <fmt/format.h>
+ 
+ namespace fextl {
+@@ -38,11 +39,16 @@
+     explicit named_monotonic_page_buffer_resource(const char* Name)
+       : Name {Name} {}
+ 
++    ~named_monotonic_page_buffer_resource() override {
++      release();
++    }
++
+     void release() noexcept {
+       for (auto& Iter : Buffers) {
+         FEXCore::Allocator::VirtualFree(Iter.Buffer, Iter.BufferSize);
+       }
+       Buffers.clear();
++      FreeList = nullptr;
+ 
+       CurrentBufferRemaining = 0;
+       CurrentAllocationSize = FEXCore::Utils::FEX_PAGE_SIZE;
+@@ -53,6 +59,10 @@
+       LOGMAN_THROW_A_FMT(bytes != 0, "Nope");
+       LOGMAN_THROW_A_FMT(alignment <= FEXCore::Utils::FEX_PAGE_SIZE, "Nope");
+ 
++      if (FreeList && bytes == FreeSize && alignment <= FreeAlignment) {
++        return std::exchange(FreeList, FreeList->Next);
++      }
++
+       // Wow, an actual use case of std::align in the wild.
+       void* NewPointer = std::align(alignment, bytes, CurrentBuffer, CurrentBufferRemaining);
+       if (!NewPointer) [[unlikely]] {
+@@ -66,8 +76,15 @@
+       return NewPointer;
+     }
+ 
+-    void do_deallocate(void*, std::size_t, std::size_t) override {
+-      // Explicit no-op.
++    // Only keeps freed memory of the first size it gets, which is what the nodes of a map need. The rest is a no-op.
++    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
++      if (!FreeList && bytes >= sizeof(FreeNode) && alignment >= alignof(FreeNode)) {
++        FreeSize = bytes;
++        FreeAlignment = alignment;
++      } else if (!FreeList || bytes != FreeSize || alignment != FreeAlignment) {
++        return;
++      }
++      FreeList = new (p) FreeNode {FreeList};
+     }
+ 
+     bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+@@ -102,6 +119,13 @@
+     void* CurrentBuffer {};
+     size_t CurrentBufferRemaining {};
+ 
++    struct FreeNode final {
++      FreeNode* Next;
++    };
++    FreeNode* FreeList {};
++    size_t FreeSize {};
++    size_t FreeAlignment {};
++
+     struct BufferData final {
+       void* Buffer;
+       size_t BufferSize;
 diff --git a/Source/Windows/Common/InvalidationTracker.cpp b/Source/Windows/Common/InvalidationTracker.cpp
-index 155403d35..67cccfa1a 100644
 --- a/Source/Windows/Common/InvalidationTracker.cpp
 +++ b/Source/Windows/Common/InvalidationTracker.cpp
-@@ -229,6 +229,14 @@ bool InvalidationTracker::HandleRWXAccessViolation(FEXCore::Core::InternalThread
+@@ -229,6 +229,14 @@
      // IntervalsLock cannot be held during invalidation
      {
        std::scoped_lock Lock(CTX.GetCodeInvalidationMutex());
@@ -183,7 +506,7 @@ index 155403d35..67cccfa1a 100644
  
        InvalidateIntervalInternalLocked(FaultAddress & FEXCore::Utils::FEX_PAGE_MASK, FEXCore::Utils::FEX_PAGE_SIZE);
  
-@@ -256,6 +264,9 @@ FEXCore::HLE::ExecutableRangeInfo InvalidationTracker::QueryExecutableRange(uint
+@@ -256,6 +264,9 @@
    }
    const auto RWXResult = RWXIntervals.Query(Address);
    if (RWXResult.Enclosed) {
@@ -193,7 +516,7 @@ index 155403d35..67cccfa1a 100644
      return {RWXResult.Interval.Offset, RWXResult.Interval.End - RWXResult.Interval.Offset, true};
    } else if (RWXResult.Size && RWXResult.Size < XResult.Size) {
      return {XResult.Interval.Offset, RWXResult.Interval.Offset - XResult.Interval.Offset, false};
-@@ -349,6 +360,9 @@ bool InvalidationTracker::ProtectRWXIntervalsInternal(uint64_t Address, uint64_t
+@@ -349,6 +360,9 @@
    bool HitRWXInterval = false;
    do {
      const auto Query = RWXIntervals.Query(Address);
@@ -204,7 +527,6 @@ index 155403d35..67cccfa1a 100644
        if (!HitRWXInterval) {
          if (ForWriteLocked) {
 diff --git a/Source/Windows/Common/InvalidationTracker.h b/Source/Windows/Common/InvalidationTracker.h
-index d2a80bcaa..d1a3d7aca 100644
 --- a/Source/Windows/Common/InvalidationTracker.h
 +++ b/Source/Windows/Common/InvalidationTracker.h
 @@ -2,6 +2,7 @@
@@ -215,7 +537,7 @@ index d2a80bcaa..d1a3d7aca 100644
  #include <FEXCore/HLE/SyscallHandler.h>
  #include <mutex>
  #include <shared_mutex>
-@@ -67,6 +68,33 @@ private:
+@@ -67,6 +68,33 @@
    bool DEPDisabled {false};                             // Protected by IntervalsLock
    FEXCore::IntervalList<uint64_t> DEPPromotedIntervals; // Protected by IntervalsLock
  
@@ -249,17 +571,3 @@ index d2a80bcaa..d1a3d7aca 100644
    bool MonoBackpatcherDetectionPending {false};
    uint64_t MonoBase {0};
    uint64_t MonoEnd {0};
-diff --git a/FEXCore/include/FEXCore/fextl/memory_resource.h b/FEXCore/include/FEXCore/fextl/memory_resource.h
---- a/FEXCore/include/FEXCore/fextl/memory_resource.h
-+++ b/FEXCore/include/FEXCore/fextl/memory_resource.h
-@@ -38,6 +38,10 @@
-     explicit named_monotonic_page_buffer_resource(const char* Name)
-       : Name {Name} {}
- 
-+    ~named_monotonic_page_buffer_resource() override {
-+      release();
-+    }
-+
-     void release() noexcept {
-       for (auto& Iter : Buffers) {
-         FEXCore::Allocator::VirtualFree(Iter.Buffer, Iter.BufferSize);
