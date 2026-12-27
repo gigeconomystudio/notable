@@ -90,6 +90,20 @@ in the Wine folder when the package has a new version. Results at 44.1 kHz with 
   Live runs. Gaps per play at 512: 32 and 33 with normal priority, 19 to 22 with nice -11, 49 and 50 with real-time
   priority. The first play after a start has more,
   34 in the finished package. At 1024: 7 gaps in 8 plays with normal priority, 6 in 10 with nice -11, too few to be sure.
+- Share of the processor (since 11.23-19). A priority counts only inside a control group. Omarchy gives the desktop's
+  group a weight of 500 and all apps together 100, so a busy desktop came before Live's sound threads, nice -11 or
+  not. The launcher now starts Live in `notable.slice` with a weight of 1000. Measured at 1024 samples with 16 busy
+  programs for 1.5 s every 10 s, in a group with a weight of 500, 100 s each:
+
+  | Weight of Live's group | Cuts | Gaps | Sound lost |
+  |---|---|---|---|
+  | 100 | 76, 69 | 214, 227 | 8.0, 8.1 s |
+  | 1000 | 1, 0 | 92, 113 | 2.2, 2.6 s |
+  | 3000 | 1 | 85 | 2.0 s |
+  | 10000 | 0, 0 | 76, 77 | 1.8, 1.8 s |
+
+  Without the load, six plays each: 15 single gaps with the group, 16 without.
+  With the finished launcher and the same load: 0 cuts and 1.3 s lost, without the group 66 cuts and 7.8 s.
   Moving Live's other threads to the slow cores gave 815 gaps in one play. The computer was in performance mode.
 - When Proton updates an existing Wine folder it copies `pipeasio64.dll` into system32 but does not register it. Up to
   11.23-14 the launcher only compared the file, so ASIO was missing in Live after an update from a version without it.

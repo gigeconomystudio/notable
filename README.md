@@ -134,6 +134,10 @@ NOTABLE_FAST_CORES=yes
 
 # ARM64 only: "no" leaves Live's sound threads at normal priority, which gave more clicks in our tests
 NOTABLE_SOUND_PRIORITY=yes
+
+# ARM64 only: "no" gives Live only the desktop's usual share of the processor for apps. The sound then breaks up
+# more while the desktop is busy
+NOTABLE_OWN_GROUP=yes
 ```
 
 ## If something goes wrong

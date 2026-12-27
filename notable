@@ -29,6 +29,20 @@ exes=("$WINEPREFIX"/drive_c/ProgramData/Ableton/Live\ *\ */Program/Ableton\ Live
 [ ${#exes[@]} -gt 0 ] || die "Live is not installed yet. Run: notable-setup ~/Downloads/ableton_live_....zip"
 exe="${exes[-1]}"
 
+# Linux shares the processor between groups of programs first, and a priority counts only inside a group. Desktops
+# such as Omarchy give their own group five times the share of all apps together, so Live's sound broke up while the
+# desktop was busy. Start again in a group of our own with twice the desktop's share, before anything of Wine runs.
+if [ -n "$arm64" ] && [ "${NOTABLE_OWN_GROUP:-yes}" != no ] && [ -z "${NOTABLE_IN_GROUP:-}" ]; then
+  export NOTABLE_IN_GROUP=1
+  group=(systemd-run --user --scope --quiet --collect --slice=notable.slice --expand-environment=no)
+  # Keep what the desktop chose for apps when memory runs out.
+  oom="$(timeout 5 systemctl --user show -P ManagedOOMMemoryPressure app.slice 2>/dev/null)"
+  if timeout 5 systemctl --user set-property --runtime notable.slice CPUWeight=1000 \
+    "ManagedOOMMemoryPressure=${oom:-auto}" 2>/dev/null && timeout 5 "${group[@]}" true 2>/dev/null; then
+    exec "${group[@]}" -- "$BASH" "$0" "$@"
+  fi
+fi
+
 # A new Proton puts Wine's own C++ runtime back, and Live crashes with it.
 if [ -n "$arm64" ] && ! cmp -s "$WINE_ROOT/proton/version" "$data/notable-proton"; then
   notable-setup --repair >&2 || die "Could not update the Wine folder. Run: notable-setup --repair"
