@@ -107,8 +107,8 @@ Measured on a MacBook Air (M1) with Live's demo song open:
 | ASIO | 256 | 13 ms | About 400 clicks of 6 ms |
 
 Smaller sets can use smaller buffers: Live's test tone alone was clean down to 256 samples, with single glitches at
-128 and 64. If you hear clicks, use a larger buffer; 2048 suits playing back and mixing heavy sets. Live has no control for this, so change it in a terminal, also
-while Live runs:
+128 and 64. If you hear clicks, use a larger buffer; 2048 suits playing back and mixing heavy sets.
+Live has no control for this, so change it in a terminal, also while Live runs:
 
 ```bash
 notable-setup --buffer 512
