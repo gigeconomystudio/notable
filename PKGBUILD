@@ -7,7 +7,7 @@
 # Installs to /opt; the system Wine is untouched.
 pkgname=notable
 pkgver=11.23
-pkgrel=20
+pkgrel=21
 _archrel=1
 _ge=GE-Proton11-20
 # The Wine and wine-staging commits that GE-Proton release uses.
@@ -132,6 +132,14 @@ _package_aarch64() {
   cp -f arm64-libs/aarch64-windows/* "$root/proton/files/lib/wine/aarch64-windows/"
   cp -f arm64-libs/i386-windows/* "$root/proton/files/lib/wine/i386-windows/"
   cp -f arm64-libs/aarch64-unix/* "$root/proton/files/lib/wine/aarch64-unix/"
+  # DXVK checks the clock in a loop at the end of each wait for the screen, unless it does not find this function.
+  # Without the loop it only sleeps, which is accurate on Linux. See docs/NOTES.md.
+  local dll
+  for dll in dxgi d3d11 d3d9; do
+    dll="$root/proton/files/lib/wine/dxvk/aarch64-windows/$dll.dll"
+    LC_ALL=C sed -i 's/NtQueryTimerResolution\x00/NtQueryTimerResolutioX\x00/g' "$dll"
+    [ "$(LC_ALL=C grep -ao 'NtQueryTimerResolutioX' "$dll" | wc -l)" = 2 ] || { echo "DXVK has changed: $dll" >&2; return 1; }
+  done
   install -m755 "$startdir/arm64/wine" "$root/bin/wine"
   install -m755 "$startdir/arm64/sound-priority" "$root/bin/sound-priority"
   ln -s wine "$root/bin/wineserver"

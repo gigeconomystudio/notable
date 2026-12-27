@@ -36,7 +36,9 @@ The built ARM64 package contains GE-Proton 11-20 by GloriousEggroll and
 contributors, https://github.com/GloriousEggroll/proton-ge-custom, with
 win32u.so, winex11.so, winealsa.so, kernelbase.dll, kernel32.dll, user32.dll,
 wininet.dll, winmm.dll and mmdevapi.dll rebuilt from its Wine source plus the patches above, and libarm64ecfex.dll
-rebuilt from its FEX source plus fex-code-buffer.patch. FEX's license is installed
+rebuilt from its FEX source plus fex-code-buffer.patch. In its ARM64 DXVK files
+dxgi.dll, d3d11.dll and d3d9.dll (https://github.com/doitsujin/dxvk, zlib license) the name of one Windows function is
+altered, see PKGBUILD. FEX's license is installed
 in /usr/share/licenses/notable/fex. It also contains the
 sound driver PipeASIO by M0n7y5 and contributors (pipeasio64.dll and
 pipeasio64.so), GPL-3.0-or-later, built from its source plus
