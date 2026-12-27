@@ -74,6 +74,8 @@ protection may refuse to run. An empty white window can stay behind the installe
   browser (about 1.2 GB on disk). Each of the panels Learn View and Splice then needs memory while it is open;
   with 8 GB, keep them closed. On x86_64 the panel can stay blank, because that browser's GPU process crashes.
   The Splice panel uses the same browser. It opens on ARM64; signing in has not been tested.
+  While Splice is selected in Live's browser, Live needs about a quarter of a processor core more during playback.
+  If a heavy set clicks, select something else there, for example Sounds.
 - **No ASIO driver on x86_64 yet.** Live uses DirectSound there, and reported 279 ms of latency at the default
   buffer size. Smaller buffers in Live's audio settings help. ARM64 has [an ASIO driver](#low-latency-sound-arm64).
 - **Few devices tested:** see [the list](docs/DEVICES.md), and [test yours](CONTRIBUTING.md#testing-a-device)
@@ -99,13 +101,14 @@ Measured on a MacBook Air (M1) with Live's demo song open:
 | Driver | Buffer | From key to sound | Playing the demo song (2.5 minutes) |
 |---|---|---|---|
 | DirectSound | 512 | 47 ms | Short clicks, sometimes a longer dropout |
-| ASIO | 1024 (default) | 24 ms | Usually clean, now and then a click or a dropout of up to 70 ms |
-| ASIO | 512 | 19 ms | About 20 clicks of 12 ms, more in the first play after a start |
+| ASIO | 2048 | about 35 ms | 5 of 6 plays clean, one dropout of 46 ms in the other |
+| ASIO | 1024 (default) | 24 ms | Usually clean, now and then a click of 23 ms, more in the first play after a start |
+| ASIO | 512 | 19 ms | 20 to 60 clicks of 12 ms, most in the first play after a start |
 | ASIO | 256 | 13 ms | About 400 clicks of 6 ms |
 
 Smaller sets can use smaller buffers: Live's test tone alone was clean down to 256 samples, with single glitches at
-128 and 64. If you hear clicks, use a larger buffer. Live has no control for this, so change it in a terminal, also
-while Live runs:
+128 and 64. If you hear clicks, use a larger buffer; 2048 suits playing back and mixing heavy sets.
+Live has no control for this, so change it in a terminal, also while Live runs:
 
 ```bash
 notable-setup --buffer 512
