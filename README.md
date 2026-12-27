@@ -102,7 +102,7 @@ Measured on a MacBook Air (M1) with Live's demo song open:
 |---|---|---|---|
 | DirectSound | 512 | 47 ms | Short clicks, sometimes a longer dropout |
 | ASIO | 2048 | about 35 ms | 5 of 6 plays clean, one dropout of 46 ms in the other |
-| ASIO | 1024 (default) | 24 ms | Usually clean, now and then a click of 23 ms, more in the first play after a start |
+| ASIO | 1024 (default) | 24 ms | Usually clean: 0 or 1 clicks of 23 ms per play |
 | ASIO | 512 | 19 ms | 20 to 60 clicks of 12 ms, most in the first play after a start |
 | ASIO | 256 | 13 ms | About 400 clicks of 6 ms |
 

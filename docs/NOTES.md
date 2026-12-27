@@ -114,13 +114,12 @@ in the Wine folder when the package has a new version. Results at 44.1 kHz with 
   1024 24 ms, 512 19 ms, 256 13 ms, 128 12 ms.
 - Recording at 512 and 1024 samples: 27 and 25 seconds of a 440 Hz tone, 24 bit, exact level, no irregular places.
 - Live follows a new buffer size in about a second.
-- The same with 11.23-20, Sounds selected in Live's browser. Gaps per play: 1024 samples 14 (first play after the start),
-  0, 0, 1; 512 samples 57 (first), 24; 2048 samples 0, 0. With Splice selected 2048 had 0, 0, 0 and one of 46 ms. From key
+- The same with 11.23-20, Sounds selected in Live's browser. Gaps per play: 1024 samples 0, 1, 1 in
+  three plays right after a start, and 14, 0, 0, 1 in a row (other programs ran during the 14); 512 samples 57 (first), 24; 2048 samples 0, 0. With Splice selected 2048 had 0, 0, 0 and one of 46 ms. From key
   to sound, medians of 8 notes: 2048 samples 42 and 34 ms (14 to 57), 1024 22 and 23 ms, 512 19 and 17 ms.
 - With Splice selected in Live's browser, Live runs one more thread while the song plays, which takes 23 to 25% of a
   core. It does so with and without WebView2, so this is Live's own work. Calculating a buffer of 1024 samples, 45 to 75 s
-  into the song, took 16.8 ms on average instead of 16.1, two runs each, alternating. In the first 62 seconds with the
-  Splice page loaded there were 10 gaps, with Sounds selected 1. The six plays each with and without the group above, the
+  into the song, took 16.8 ms on average instead of 16.1, two runs each, alternating. The six plays each with and without the group above, the
   166 plays with 11.23-19 below and the long run with 11.23-20 all had Splice open, so they have more gaps than usual.
 - With 8 inputs and outputs in the driver's settings, Live offers all of them. No audio interface was used for this.
 
