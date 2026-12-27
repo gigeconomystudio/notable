@@ -1,0 +1,36 @@
+# Builds the x86_64 package and starts its Wine. The ARM64 package is too large for this and is built by hand.
+name: Package
+on:
+  push:
+    branches: [main]
+    paths: &paths [PKGBUILD, menu-bar-height.patch, notable, notable-setup, notable.desktop, .github/workflows/package.yml]
+  pull_request:
+    paths: *paths
+permissions:
+  contents: read
+jobs:
+  x86_64:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install what the package needs
+        run: |
+          # ntsync-autoload only loads a kernel module; winetricks is used by notable-setup alone.
+          bash -c '. ./PKGBUILD; printf "%s\n" "${depends[@]}" "${makedepends[@]}"' > /tmp/needed
+          pacman -Syu --noconfirm --needed - < /tmp/needed
+      - name: Build
+        run: |
+          useradd -m builder
+          chown -R builder .
+          runuser -u builder -- env MAKEFLAGS="-j$(nproc)" PKGEXT=.pkg.tar makepkg --nodeps
+      - name: Install and start Wine
+        run: |
+          pacman -Udd --noconfirm notable-*-x86_64.pkg.tar
+          bash -n /usr/bin/notable /usr/bin/notable-setup
+          runuser -u builder -- env WINEPREFIX=/home/builder/wine WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" \
+            timeout 300 /opt/notable/bin/wine cmd /c ver | tee /tmp/ver
+          grep -q "Microsoft Windows" /tmp/ver
