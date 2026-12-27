@@ -199,6 +199,9 @@ yet checked on a real audio interface.
 - A knob (CC 74) mapped to a track's volume moved the fader over its whole range.
 - Live's MackieControl script with a simulated controller: mute, track select, fader, play and stop work, and track
   names, fader positions and button lights come back.
+- Simulated APC mini and Launchpad X with Live's own scripts: Live asks what they are, sets their lights, and the
+  faders move the volume. On the Launchpad X the switch to mixer mode works too. The APC40 MkII cannot be tested
+  this way: Live checks that it is a genuine device before it accepts its buttons.
 - Wine looks for MIDI devices only once, so a controller plugged in later did not exist for Live, and one that was
   unplugged stayed dead until Live was restarted. With `arm64/midi-hotplug.patch` Wine watches ALSA for new ports and
   sends Windows' message about a new audio device, for which Live looks at the MIDI devices again. A new device
