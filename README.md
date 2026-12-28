@@ -1,12 +1,16 @@
-# notable
+# notable: Ableton Live 12 on Linux, for Omarchy
 
-Runs your own copy of the Windows version of Ableton Live 12 on Omarchy (Arch Linux + Hyprland).
+Runs your own copy of the Windows version of Ableton Live 12 on Omarchy (Arch Linux + Hyprland), using a small
+set of fixes to Wine.
 
 The name is an anagram of Ableton. It has nothing to do with the note-taking app also called Notable.
 
-It runs on x86_64 computers and on ARM64 ones such as Apple M1 Macs.
+- **Computers:** x86_64 PCs, and ARM64 ones such as Apple M1 Macs running Linux
+- **Desktop:** Hyprland on Wayland, where Live runs through XWayland
+- **Sound:** PipeWire, with a low-latency ASIO driver on ARM64
+- **Other Arch Linux setups:** the package is an ordinary `PKGBUILD`, but only Omarchy has been tested
 
-![Ableton Live's Arrangement View in a window on the Omarchy desktop, playing a song](docs/images/live-arrangement.webp)
+![Ableton Live 12 on Linux: the Arrangement View in a window on the Omarchy desktop, playing a song](docs/images/live-arrangement.webp)
 
 ![Live's Session View in the same window, playing](docs/images/live-session.webp)
 
