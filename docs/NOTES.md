@@ -202,6 +202,14 @@ plays each, alternating:
 | 11.23-20 | 22 s | 137, 138 s | 15, 7 |
 | With the change | under 1 s | 115, 115 s | 4, 3 |
 
+The finished package then played the song 67 times in one session of 2 hours 50 minutes, at 1024 samples without a web
+panel: no dropout and 27 single gaps of 23 ms. 54 plays had none, 9 had one, and two plays had 6 and 7. The 6 came in the
+second in which the desktop's bar reloaded its plugins; the cause of the 7 is not known. FEX replaced its buffer once,
+after an hour and 20 minutes, without a gap. Live used 3.4 GB at most.
+
+With WebView2 installed and Splice open it played the song 21 times in 53 minutes: no dropout, 58 single gaps of 23 ms,
+2.8 per play instead of about 13 with 11.23-20. A web panel still costs a little, so 1024 samples is cleanest without one.
+
 **Learn View.** Its browser (WebView2 159, the ARM64 build) runs in a process of its own. Three faults in
 Wine, all fixed since 11.23-9:
 
