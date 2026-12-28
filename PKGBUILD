@@ -24,7 +24,7 @@ _fexlibs=('fmtlib/fmt/c07e2aa4b130b4fd359a1c6455a5201b17af01fa'
           'Sonicadvance1/cpp-optparse/9f94388a339fcbb0bc95c17768eb786c85988f6e')
 # PipeASIO, the low-latency sound driver (ARM64 only, x86_64 has not been tested).
 _pipeasio=c88d61a888658bc8ef2f92969917115bcfa773bb
-pkgdesc="Runs your own copy of the Windows version of Ableton Live: patched Wine, launcher, setup"
+pkgdesc="Run your own copy of Ableton Live 12 (Windows version) on Omarchy: patched Wine, launcher, setup"
 arch=('x86_64' 'aarch64')
 url="https://github.com/gigeconomystudio/notable"
 license=('LGPL-2.1-or-later')
