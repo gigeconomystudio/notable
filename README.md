@@ -181,7 +181,8 @@ programs, which Wine often refused, and a change to the emulator that stops soun
 sets. Apple computers use 16K memory pages where x86 programs expect 4K, so there the launcher also
 needs Omarchy's `userpages` command (package `aurora-userpages`).
 
-Measurements and the other fixes are in [docs/NOTES.md](docs/NOTES.md).
+Measurements and the other fixes are in [docs/NOTES.md](docs/NOTES.md). What changed in each version is in the
+[changelog](CHANGELOG.md).
 
 ## Contributing
 
