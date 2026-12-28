@@ -183,6 +183,31 @@ instead of 45, and Live used 3.0 GB at most instead of 4.0: 27 plays without a c
 the song 57 times in almost two and a half hours without a cut. The buffer was replaced once, after an hour and a half, and
 Live then used 3.2 GB.
 
+**Smaller translations** (since 11.23-22). Almost seven hours with 11.23-21, 160 plays without a cut, showed that memory
+does not level off: the buffer was replaced three times, and all three old ones stayed, as a few threads that rarely
+translate anything still used 1 to 3 MB of each. Moving those threads on would mean translating the sound code again,
+with a risk of a cut, so the buffer now fills more slowly instead. The engine mostly rewrites stubs of 6 to 25 bytes,
+almost always with new contents. FEX checked every single instruction in them for changes and had a full exit for each,
+about 900 bytes for a 25-byte stub. A thread can't change its code without writing to memory, so the patch checks all
+instructions up to and including the next one that may write at once, and the exits share the part that saves the
+registers. Such a block also ends at the end of its page, because only translations of code on a single page are kept.
+The same stub now takes about 330 bytes. The processor load is the same.
+
+There was a second cause, which came in bursts. A program can invalidate the same code over and over without changing it,
+in one case about 9000 blocks a minute. FEX then loaded each block from its disk cache again, and every time put another
+copy into the buffer, up to 16 MB a minute. The patch now remembers where it put such a block and uses that copy again.
+In a test with counters the buffer then grew by 1.4 MB a minute during such a burst.
+
+With the finished package the buffer grew by about 2.6 MB a minute over 1 h 45 min of playing, instead of about 4.
+So the growth is slower, but it hasn't stopped.
+
+The patch also changes the version of FEX's cache on disk, as blocks from before don't work with the shared exit. Live
+therefore translates everything again when it first starts after the update.
+
+Two more test programs, one that overwrites its own next instructions and one with code across page boundaries, give the
+same results before and after the change. They found an older fault that remains: after `xchg` or `lock xadd` writes to
+code on a page that is still write-protected, the old code can run once more.
+
 **Running old code.** A Windows test program that keeps changing its own code found two faults in FEX, and one in our
 patch. When two threads translated code on the same page at once, one could go on before the page was write-protected,
 change its code unnoticed, and run the old translation from then on. And the checksum of a block that checks itself was
