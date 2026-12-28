@@ -1,0 +1,38 @@
+#!/bin/bash
+# Makes the files for the Arch User Repository (AUR) from a release of notable:
+#   aur/make-recipe 0.2.0 OUTPUT_FOLDER
+# The AUR allows no subfolders, so its PKGBUILD downloads the release instead of carrying arm64/ along.
+set -euo pipefail
+[ $# = 2 ] || { sed -n '2,4s/^# \?//p' "$0" >&2; exit 2; }
+release=$1
+mkdir -p "$2"
+out=$(cd "$2" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+curl -fsSL -o "$tmp/release.tar.gz" "https://github.com/gigeconomystudio/notable/archive/refs/tags/v$release.tar.gz"
+tar -xzf "$tmp/release.tar.gz" -C "$tmp"
+
+python3 - "$tmp/notable-$release/PKGBUILD" "$out/PKGBUILD" "$release" \
+  "$(sha256sum "$tmp/release.tar.gz" | cut -d' ' -f1)" <<'PY'
+import re, sys
+source, target, release, checksum = sys.argv[1:]
+text = open(source).read()
+
+def change(pattern, new, count=1):
+    global text
+    text, found = re.subn(pattern, lambda m: new, text, flags=re.M)
+    if found != count and not (count is None and found):
+        sys.exit(f"PKGBUILD has changed: {pattern!r} found {found} times")
+
+change(r"^pkgname=notable$", f"pkgname=notable\n_release={release}")
+change(r"^source=\([^)]*\)", 'source=("notable-$_release.tar.gz::$url/archive/refs/tags/v$_release.tar.gz")')
+change(r"^sha256sums=\([^)]*\)", f"sha256sums=('{checksum}')")
+change(r"\$startdir", "$srcdir/notable-$_release", None)
+change(r"\$srcdir/menu-bar-height\.patch", "$srcdir/notable-$_release/menu-bar-height.patch")
+change(r"^  install -Dm755 notable notable-setup ", '  cd "$srcdir/notable-$_release"\n  install -Dm755 notable notable-setup ')
+open(target, "w").write(text)
+PY
+bash -n "$out/PKGBUILD"
+(cd "$out" && makepkg --printsrcinfo > .SRCINFO)
+echo "Made $out/PKGBUILD and .SRCINFO for release $release"
