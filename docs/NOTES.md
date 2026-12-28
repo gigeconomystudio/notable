@@ -196,7 +196,10 @@ The same stub now takes about 330 bytes. The processor load is the same.
 There was a second cause, which came in bursts. A program can invalidate the same code over and over without changing it,
 in one case about 9000 blocks a minute. FEX then loaded each block from its disk cache again, and every time put another
 copy into the buffer, up to 16 MB a minute. The patch now remembers where it put such a block and uses that copy again.
-With both changes the buffer grows by 1.4 to 1.7 MB a minute, also during such a burst.
+In a test with counters the buffer then grew by 1.4 MB a minute during such a burst.
+
+With the finished package the buffer grew by about 2.6 MB a minute over 1 h 45 min of playing, instead of about 4.
+So the growth is slower, but it hasn't stopped.
 
 The patch also changes the version of FEX's cache on disk, as blocks from before don't work with the shared exit. Live
 therefore translates everything again when it first starts after the update.
