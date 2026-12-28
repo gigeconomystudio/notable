@@ -188,7 +188,9 @@ Measurements and the other fixes are in [docs/NOTES.md](docs/NOTES.md). What cha
 
 Yes please, especially test reports. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-By Gig Economy: [@gigeconomystudio on Instagram](https://www.instagram.com/gigeconomystudio/).
+By Gig Economy: [gigeconomy.art](https://gigeconomy.art), [X](https://x.com/gigeconomyart),
+[Instagram](https://www.instagram.com/gigeconomystudio/) and
+[SoundCloud](https://soundcloud.com/gigeconomy).
 
 ## License and trademarks
 
