@@ -187,6 +187,8 @@ Measurements and the other fixes are in [docs/NOTES.md](docs/NOTES.md).
 
 Yes please, especially test reports. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+By Gig Economy: [@gigeconomystudio on Instagram](https://www.instagram.com/gigeconomystudio/).
+
 ## License and trademarks
 
 [LGPL-2.1-or-later](LICENSE), the same license as Wine. You may use, change and share this,
