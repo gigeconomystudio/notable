@@ -47,7 +47,7 @@ Tested with Live 12 Intro 12.4.17 on Omarchy, Hyprland, an RTX 3090 and a PreSon
 
 - Installing, starting, and online authorization through the browser
 - A steady main window with a working menu bar
-- Sound output and input through a chosen audio interface
+- Sound output through a chosen audio interface. Live opens the input too, but recording has not been tested on x86_64
 
 On ARM64, tested with the same Live version on a MacBook Air (M1, 16K memory pages): installing,
 starting, online authorization, a steady main window, and playing one of Live's templates through a
