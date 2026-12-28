@@ -191,8 +191,12 @@ almost always with new contents. FEX checked every single instruction in them fo
 about 900 bytes for a 25-byte stub. A thread can't change its code without writing to memory, so the patch checks all
 instructions up to and including the next one that may write at once, and the exits share the part that saves the
 registers. Such a block also ends at the end of its page, because only translations of code on a single page are kept.
-The same stub now takes about 330 bytes, and the first seven minutes of a session added 12 MB of new translations
-instead of about 32. The processor load is the same.
+The same stub now takes about 330 bytes. The processor load is the same.
+
+There was a second cause, which came in bursts. A program can invalidate the same code over and over without changing it,
+in one case about 9000 blocks a minute. FEX then loaded each block from its disk cache again, and every time put another
+copy into the buffer, up to 16 MB a minute. The patch now remembers where it put such a block and uses that copy again.
+With both changes the buffer grows by 1.4 to 1.7 MB a minute, also during such a burst.
 
 The patch also changes the version of FEX's cache on disk, as blocks from before don't work with the shared exit. Live
 therefore translates everything again when it first starts after the update.

@@ -172,7 +172,7 @@ diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/C
    Thread->FrontendDecoder->SetupDecodeInstructionsAtEntry(Thread, GuestRIP, MaxInst);
  
    std::optional<ExecutableFileSectionInfo> Region = SyscallHandler->LookupExecutableFileSection(Thread, GuestRIP);
-@@ -892,13 +995,17 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -892,13 +995,32 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
    {
      FEXCORE_PROFILE_ACCUMULATION(Thread, AccumulatedDiskCacheLookupTime);
      Hit = DiskCache.Lookup(Thread, Region, GuestRIP, DiskCacheGuestCodeKey);
@@ -183,7 +183,23 @@ diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/C
 +      Hit.reset();
 +    }
      if (Hit && !DiskCache.IsValidating()) {
-       auto LoadedCode = Thread->CPUBackend->LoadCachedCode(Hit->HostCode);
+-      auto LoadedCode = Thread->CPUBackend->LoadCachedCode(Hit->HostCode);
++      // All that the block was patched with is part of its code, so if that is the same, an earlier copy can be used again.
++      const bool IsFile = Region && Region->FileStartVA != 0;
++      const uint64_t LoadedHash =
++        IsFile ? 0 :
++                 XXH3_64bits_withSeed(Hit->HostCode.data(), Hit->HostCode.size(),
++                                      XXH3_64bits_withSeed(Hit->EntryPointHostOffsets.data(), Hit->EntryPointHostOffsets.size_bytes(), GuestRIP));
++      CPU::CPUBackend::CompiledCode LoadedCode {};
++      if (!IsFile) {
++        LoadedCode.BlockBegin = reinterpret_cast<uint8_t*>(Thread->LookupCache->FindLoadedBlock(LoadedHash));
++      }
++      if (!LoadedCode.BlockBegin) {
++        LoadedCode = Thread->CPUBackend->LoadCachedCode(Hit->HostCode);
++        if (LoadedCode.BlockBegin && !IsFile) {
++          Thread->LookupCache->AddLoadedBlock(LoadedHash, reinterpret_cast<uint64_t>(LoadedCode.BlockBegin));
++        }
++      }
        if (LoadedCode.BlockBegin) {
          for (auto& CodePage : Hit->GuestPages) {
 -          if (Thread->LookupCache->AddBlockExecutableRange(Thread, Hit->EntryPointRIPs, CodePage, FEXCore::Utils::FEX_PAGE_SIZE)) {
@@ -193,7 +209,7 @@ diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/C
          }
  
          LOGMAN_THROW_A_FMT(Hit->EntryPointRIPs.size() == Hit->EntryPointHostOffsets.size(), "Mismatched Disk Cache entrypoint pairs!");
-@@ -937,6 +1044,14 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -937,6 +1059,14 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
      return reinterpret_cast<uintptr_t>(CodePtr);
    }
  
@@ -208,7 +224,7 @@ diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/C
    if (DiskCacheGuestCodeKey && Hit && DiskCache.IsValidating()) {
      DiskCache.Validate(*DiskCacheGuestCodeKey, *Hit, CompiledCode, Region);
    }
-@@ -992,9 +1107,7 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -992,9 +1122,7 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
      CodePages.reserve(BlockInfo->CodePages.size());
      CodePages.insert(CodePages.end(), BlockInfo->CodePages.begin(), BlockInfo->CodePages.end());
      for (auto CodePage : BlockInfo->CodePages) {
@@ -219,7 +235,7 @@ diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/C
      }
    }
  
-@@ -1021,6 +1134,17 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
+@@ -1021,6 +1149,17 @@ uintptr_t ContextImpl::CompileBlock(FEXCore::Core::CpuStateFrame* Frame, uint64_
      Thread->LookupCache->AddBlockMapping(Thread, GuestAddr, CodePages, HostAddr);
    }
  
@@ -237,7 +253,7 @@ diff --git a/FEXCore/Source/Interface/Core/Core.cpp b/FEXCore/Source/Interface/C
    // Clear any relocations that might have been generated
    if (!CodeCache.IsGeneratingCache) {
      Thread->CPUBackend->ClearRelocations();
-@@ -1086,7 +1210,15 @@ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadS
+@@ -1086,7 +1225,15 @@ void ContextImpl::InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadS
  }
  
  void ContextImpl::ThreadRemoveCodeEntryFromJit(FEXCore::Core::CpuStateFrame* Frame, uint64_t GuestRIP) {
@@ -413,18 +429,19 @@ diff --git a/FEXCore/Source/Interface/Core/JIT/BranchOps.cpp b/FEXCore/Source/In
 diff --git a/FEXCore/Source/Interface/Core/LookupCache.cpp b/FEXCore/Source/Interface/Core/LookupCache.cpp
 --- a/FEXCore/Source/Interface/Core/LookupCache.cpp
 +++ b/FEXCore/Source/Interface/Core/LookupCache.cpp
-@@ -106,6 +106,7 @@ void GuestToHostMap::ClearCache(const LookupCacheWriteLockToken&) {
+@@ -106,6 +106,8 @@ void GuestToHostMap::ClearCache(const LookupCacheWriteLockToken&) {
    BlockLinks = BlockLinks_pma->new_object<BlockLinksMapType>();
    // All code is gone, clear the block list
    BlockList.clear();
 +  Variants.clear();
++  LoadedBlocks.clear();
  }
  
  } // namespace FEXCore
 diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interface/Core/LookupCache.h
 --- a/FEXCore/Source/Interface/Core/LookupCache.h
 +++ b/FEXCore/Source/Interface/Core/LookupCache.h
-@@ -91,6 +91,21 @@ struct GuestToHostMap {
+@@ -91,6 +91,25 @@ struct GuestToHostMap {
  
    fextl::map<uint64_t, fextl::vector<uint64_t>> CodePages;
  
@@ -443,10 +460,14 @@ diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interf
 +  static constexpr size_t MAX_CODE_VARIANTS = 16;
 +  fextl::robin_map<uint64_t, CodeVariants> Variants;
 +
++  // Where blocks from the disk cache were put in the CodeBuffer that this map belongs to, by a hash of their address and code.
++  // Some programs invalidate the same code over and over without changing it.
++  fextl::robin_map<uint64_t, uint64_t> LoadedBlocks;
++
    GuestToHostMap();
  
    // Adds to Guest -> Host code mapping
-@@ -113,7 +128,7 @@ struct GuestToHostMap {
+@@ -113,7 +132,7 @@ struct GuestToHostMap {
      return &HostCode->second;
    }
  
@@ -455,7 +476,7 @@ diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interf
      // Sever any links to this block
      auto lower = BlockLinks->lower_bound({Address, nullptr});
      auto upper = BlockLinks->upper_bound({Address, reinterpret_cast<FEXCore::Context::ExitFunctionLinkData*>(UINTPTR_MAX)});
-@@ -121,6 +136,12 @@ struct GuestToHostMap {
+@@ -121,6 +140,12 @@ struct GuestToHostMap {
        it->second(it->first.HostLink);
      }
  
@@ -468,7 +489,7 @@ diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interf
      // Remove from BlockList
      return BlockList.erase(Address) != 0;
    }
-@@ -133,7 +154,7 @@ struct GuestToHostMap {
+@@ -133,7 +158,7 @@ struct GuestToHostMap {
  
      for (auto it = lower; it != upper; it++) {
        for (const auto& Entry : it->second) {
@@ -477,7 +498,7 @@ diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interf
        }
      }
      CodePages.erase(lower, upper);
-@@ -284,7 +305,7 @@ public:
+@@ -284,7 +309,7 @@ public:
  
    // Appends a list of Block {Address} to CodePages [Start, Start + Length)
    // Returns true if new pages are marked as containing code
@@ -486,7 +507,7 @@ diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interf
      std::optional<FEXCore::SHMStats::AccumulationBlock<uint64_t>> LockTime(
        Thread->ThreadStats ? &Thread->ThreadStats->AccumulatedCacheWriteLockTime : nullptr);
      auto lk = Shared->AcquireWriteLock();
-@@ -338,6 +359,56 @@ public:
+@@ -338,6 +363,67 @@ public:
      }
    }
  
@@ -494,6 +515,17 @@ diff --git a/FEXCore/Source/Interface/Core/LookupCache.h b/FEXCore/Source/Interf
 +  bool HasCodePage(uint64_t Address) {
 +    auto lk = Shared->AcquireReadLock();
 +    return Shared->CodePages.contains(Address >> 12);
++  }
++
++  uint64_t FindLoadedBlock(uint64_t Hash) {
++    auto lk = Shared->AcquireReadLock();
++    auto it = Shared->LoadedBlocks.find(Hash);
++    return it == Shared->LoadedBlocks.end() ? 0 : it->second;
++  }
++
++  void AddLoadedBlock(uint64_t Hash, uint64_t HostCode) {
++    auto lk = Shared->AcquireWriteLock();
++    Shared->LoadedBlocks[Hash] = HostCode;
 +  }
 +
 +  // Copies the kept translations of a block, returns their number
