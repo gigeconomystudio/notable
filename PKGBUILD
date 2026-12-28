@@ -1,4 +1,4 @@
-# Maintainer: gigeconomystudio <368702741+gigeconomystudio@users.noreply.github.com>
+# Maintainer: Eric Michaud / Gig Economy <368702741+gigeconomystudio@users.noreply.github.com>
 #
 # x86_64: Arch's own Wine build with one library (win32u.so) rebuilt from the matching
 # source plus menu-bar-height.patch.
